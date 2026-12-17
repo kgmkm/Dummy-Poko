@@ -16,6 +16,9 @@ static unsigned rate(NSInteger mode) { return mode == 3 ? 30 : 60; }
 @end
 static Menu *app;
 @implementation Menu {
+  NSWindow *controls;
+  NSTextField *heading, *details;
+  NSButton *menuButton, *lidButton;
   NSStatusItem *item;
   id display;
   NSInteger mode;
@@ -89,6 +92,59 @@ static void changed(void) {
   if (!last)
     [self testHardware:nil];
   [self check];
+}
+- (void)refreshWindow {
+  if (!controls)
+    return;
+  NSDictionary *last =
+      [NSUserDefaults.standardUserDefaults dictionaryForKey:@"compatibility"];
+  heading.stringValue = F(@"%@  ·  %@", modes()[mode], state);
+  details.stringValue=testing?state:(last[@"lid"]?:last[@"result"]?:@"Not tested");
+  lidButton.enabled = !testing && !mode && passed(last);
+  menuButton.enabled = !testing;
+}
+- (void)showActions:(id)sender {
+  [item.menu popUpMenuPositioningItem:nil
+                           atLocation:NSMakePoint(0, 0)
+                               inView:menuButton];
+}
+- (void)showControls:(id)sender {
+  if (!controls) {
+    controls = [[NSWindow alloc]
+        initWithContentRect:NSMakeRect(0, 0, 440, 178)
+                  styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
+                    backing:NSBackingStoreBuffered
+                      defer:NO];
+    controls.title = @"Dummy-Poko";
+    controls.releasedWhenClosed = NO;
+    controls.collectionBehavior = NSWindowCollectionBehaviorMoveToActiveSpace;
+    heading = [NSTextField labelWithString:@""];
+    heading.font = [NSFont boldSystemFontOfSize:18];
+    heading.frame = NSMakeRect(22, 125, 396, 26);
+    details = [NSTextField wrappingLabelWithString:@""];
+    details.textColor = NSColor.secondaryLabelColor;
+    details.frame = NSMakeRect(22, 64, 396, 52);
+    lidButton = [NSButton buttonWithTitle:@"Test with lid closed…"
+                                   target:self
+                                   action:@selector(testHardware:)];
+    lidButton.tag = 20;
+    lidButton.frame = NSMakeRect(208, 18, 216, 36);
+    menuButton = [NSButton buttonWithTitle:@"All controls ▾"
+                                    target:self
+                                    action:@selector(showActions:)];
+    menuButton.frame = NSMakeRect(16, 18, 174, 36);
+    for (NSView *v in @[ heading, details, lidButton, menuButton ])
+      [controls.contentView addSubview:v];
+  }
+  [self refreshWindow];
+  [controls center];
+  [NSApp activateIgnoringOtherApps:YES];
+  [controls makeKeyAndOrderFront:nil];
+}
+- (BOOL)applicationShouldHandleReopen:(NSApplication *)sender
+                    hasVisibleWindows:(BOOL)flag {
+  [self showControls:nil];
+  return NO;
 }
 - (void)testHardware:(id)sender {
   if (testing || mode)
@@ -257,7 +313,10 @@ static void changed(void) {
                                 accessibilityDescription:state];
   if (mode && mascot && !warn)
     item.button.image = mascot;
-  item.button.title = token ? @" ⚡" : @" Poko";
+  item.button.title = @"";
+  if (mascot && !warn && !token)
+    item.button.image = mascot;
+  item.button.appearsDisabled = !mode;
   report =
       F(@"%@ · %@\nDisplay %u · 1920×1080 @ %u Hz (target)\nLid %@ · %@ · "
         @"Battery %@\nGuard %@ · Lease %.0f s\nUptime %.0f min · Retries "
@@ -275,7 +334,8 @@ static void changed(void) {
         [NSDateFormatter localizedStringFromDate:NSDate.date
                                        dateStyle:NSDateFormatterShortStyle
                                        timeStyle:NSDateFormatterMediumStyle]);
-  item.button.toolTip = report;
+  item.button.toolTip = [@"Dummy-Poko\n" stringByAppendingString:report];
+  [self refreshWindow];
   NSDictionary *snapshot = @{
     @"time" : @(now()),
     @"pid" : @(getpid()),
@@ -294,6 +354,7 @@ static void changed(void) {
 }
 - (void)menuNeedsUpdate:(NSMenu *)menu {
   [menu removeAllItems];
+  [self add:@"Open Dummy-Poko…" action:@selector(showControls:)];
   for (NSString *line in [report componentsSeparatedByString:@"\n"])
     [self add:line action:NULL];
   [menu addItem:NSMenuItem.separatorItem];
