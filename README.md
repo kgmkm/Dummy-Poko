@@ -37,7 +37,14 @@ The app installs in ~/Applications. For manual installation run the commands bel
 make test
 make install
 make status
+make report
 ~~~
+
+After installation run `make report` locally. On first launch the app briefly adds a display, checks 60 and 30 Hz and the power assertion, then exits the test in about 30 seconds or less. Keep the lid open and use the internal main display. Windows may move. PASS requires matching screen layouts. On SKIP or failure, stay Off and use **Run 30-second check** to retry. A timeout cannot recover a frozen OS.
+
+**Optional physical test.** In Off choose **Test with lid closed** on AC with at least 20% battery. Close within 15 seconds of Ping. Open at Glass or after 30 seconds even if silent. If no Ping, leave open. A pass checks 17 seconds at 60 Hz, not remote access. Verify remote video separately.
+
+**Optional sharing.** Agents should show the result and ask before sharing. Only the user should confirm `make share` by typing SHARE after reviewing the preview. It uses gh to post the model identifier, OS/app versions and results to the Hardware compatibility reports issue as your GitHub account. If no thread exists, you can confirm creation of a new issue. The report may become public. Without access, keep the report local.
 
 ## Usage
 

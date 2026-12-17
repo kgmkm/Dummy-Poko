@@ -15,3 +15,8 @@ unsigned identifier(id display);
 BOOL separate(unsigned i);
 NSString *health(unsigned i, unsigned hz);
 int guardHeld(NSNumber *pid);
+int probeWorker(BOOL lid);
+NSDictionary *runProbe(BOOL lid);
+NSString *probeSummary(NSDictionary *result);
+NSString *probeVersion(void);
+BOOL passed(NSDictionary *result);

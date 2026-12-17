@@ -4,6 +4,33 @@ app="$HOME/Applications/Dummy-Poko.app"
 bin="$app/Contents/MacOS/Dummy-Poko"
 running() { pgrep -x Dummy-Poko >/dev/null; }
 case "$1" in
+report|share)
+  result=2
+  for i in {1..32}; do
+    result=0
+    body=$("$bin" report) || result=$?
+    if [[ $result != 2 ]]; then break; fi
+    sleep 1
+  done
+  printf '%s\n' "$body"
+  if [[ $1 == report || $result -gt 1 ]]; then exit "$result"; fi
+  export GH_HOST=github.com
+  repo=kgmkm/Dummy-Poko
+  account=$(gh api user --jq .login)
+  issue=$(gh issue list --repo "$repo" --state open --search '"Hardware compatibility reports" in:title' --json number,title --jq '[.[] | select(.title=="Hardware compatibility reports")] | if length>1 then "ambiguous" elif length==1 then .[0].number else empty end')
+  if [[ -z "$issue" ]]; then
+    printf 'No reporting thread. Create a new issue with this report as %s at https://github.com/%s? This may become public. Type SHARE to confirm: ' "$account" "$repo"
+    read -r consent </dev/tty || exit 1
+    [[ $consent == SHARE ]] || exit 1
+    gh issue create --repo "$repo" --title "Hardware compatibility reports" --body "$body"
+    exit 0
+  fi
+  [[ "$issue" =~ ^[0-9]+$ ]] || exit 1
+  printf 'Post the above as %s to https://github.com/%s/issues/%s? This may become public. Type SHARE to confirm: ' "$account" "$repo" "$issue"
+  read -r consent </dev/tty || exit 1
+  [[ $consent == SHARE ]] || exit 1
+  gh issue comment "$issue" --repo "$repo" --body "$body"
+  ;;
 status)
   "$bin" status
   ;;
@@ -40,6 +67,7 @@ uninstall)
   [[ $(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist") == local.dummy-poko.Menu ]] || exit 1
   "$bin" unregister
   find "$app" -depth -delete
+  defaults delete local.dummy-poko.Menu compatibility 2>/dev/null || true
   defaults delete local.dummy-poko.Menu mode 2>/dev/null || true ;;
 *) exit 2 ;;
 esac

@@ -23,7 +23,7 @@ static Menu *app;
   IOPMAssertionID token;
   double started, lastLease, retryAt;
   NSString *state, *report;
-  BOOL queued, blocked, initial;
+  BOOL queued, blocked, initial, testing, lidTesting;
   double healthySince;
   NSImage *mascot;
   Power power;
@@ -82,7 +82,61 @@ static void changed(void) {
                                               [self check];
                                             }];
   [NSRunLoop.mainRunLoop addTimer:timer forMode:NSRunLoopCommonModes];
+  NSDictionary *last =
+      [NSUserDefaults.standardUserDefaults dictionaryForKey:@"compatibility"];
+  if (!passed(last))
+    mode = 0;
+  if (!last)
+    [self testHardware:nil];
   [self check];
+}
+- (void)testHardware:(id)sender {
+  if (testing || mode)
+    return;
+  BOOL lid = sender && [sender tag] == 20;
+  if (lid) {
+    NSAlert *a = [NSAlert new];
+    a.messageText = @"Optional closed-lid test · AC power required";
+    a.informativeText =
+        @"Stay beside the Mac. Close within 15 s of Ping. Reopen at Glass or "
+        @"after 30 s even if silent. No Ping? Keep "
+        @"open."
+        @"\n\n電源をつないだまま、開始音（Ping）から15秒以内に蓋を閉じてくださ"
+        @"い。終了音（Glass）で開けてください。無音でも閉じて30秒で開けます。開"
+        @"始音が聞こえなければ開けたままお待ちください。";
+    [a addButtonWithTitle:@"Cancel"];
+    [a addButtonWithTitle:@"Start"];
+    if (a.runModal != NSAlertSecondButtonReturn)
+      return;
+  }
+  lidTesting = lid;
+  testing = YES;
+  [NSUserDefaults.standardUserDefaults setInteger:0 forKey:@"mode"];
+  if (!lid)
+    [NSUserDefaults.standardUserDefaults removeObjectForKey:@"compatibility"];
+  [self check];
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    NSDictionary *r = runProbe(lid);
+    dispatch_async(dispatch_get_main_queue(), ^{
+      NSMutableDictionary *saved =
+          lid ? [[NSUserDefaults.standardUserDefaults
+                    dictionaryForKey:@"compatibility"] mutableCopy]
+              : [r mutableCopy];
+      if (lid)
+        saved[@"lid"] = F(@"%@ / %@", r[@"result"], r[@"layout"]);
+      [NSUserDefaults.standardUserDefaults setObject:saved
+                                              forKey:@"compatibility"];
+      self->testing = NO;
+      [self check];
+    });
+  });
+}
+- (void)copyTest:(id)sender {
+  NSString *summary = probeSummary(
+      [NSUserDefaults.standardUserDefaults dictionaryForKey:@"compatibility"]);
+  [NSPasteboard.generalPasteboard clearContents];
+  [NSPasteboard.generalPasteboard setString:summary
+                                    forType:NSPasteboardTypeString];
 }
 - (void)recover {
   if (attempts >= 3) {
@@ -103,8 +157,14 @@ static void changed(void) {
   [self schedule:retryAt - now() + 0.1];
 }
 - (NSString *)inspect {
-  if (!mode)
-    return @"Stopped";
+  if (testing)
+    return lidTesting ? @"Lid test · reopen within 30 s"
+                      : @"Testing… keep lid open";
+  if (!mode) {
+    NSDictionary *last =
+        [NSUserDefaults.standardUserDefaults dictionaryForKey:@"compatibility"];
+    return passed(last) ? @"Test passed" : @"Check test result";
+  }
   if (blocked)
     return @"Recovery paused — select mode to retry";
   if (now() < retryAt)
@@ -237,7 +297,21 @@ static void changed(void) {
   for (NSString *line in [report componentsSeparatedByString:@"\n"])
     [self add:line action:NULL];
   [menu addItem:NSMenuItem.separatorItem];
-  for (NSInteger i = 0; i < 4; i++) {
+  if (testing)
+    return;
+  NSDictionary *last =
+      [NSUserDefaults.standardUserDefaults dictionaryForKey:@"compatibility"];
+  [self add:last[@"result"] ?: @"Not tested" action:NULL];
+  [self add:last[@"layout"] ?: @"" action:NULL];
+  if (!mode)
+    [self add:@"Run 30-second check…" action:@selector(testHardware:)];
+  if (last[@"lid"])
+    [self add:last[@"lid"] action:NULL];
+  if (!mode && passed(last))
+    [self add:@"Test with lid closed…" action:@selector(testHardware:)].tag =
+        20;
+  [self add:@"Copy Compatibility Report" action:@selector(copyTest:)];
+  for (NSInteger i = 0; i < (passed(last) ? 4 : 1); i++) {
     NSMenuItem *row =
         [self add:i ? F(@"%@  ·  %u Hz", modes()[i], rate(i)) : @"Off"
             action:@selector(selectMode:)];
@@ -268,6 +342,8 @@ static void changed(void) {
   return a.runModal == NSAlertSecondButtonReturn;
 }
 - (void)selectMode:(NSMenuItem *)sender {
+  if (testing)
+    return;
   NSInteger next = sender.tag;
   BOOL change = rate(next) != rate(mode);
   if ((!next || change || blocked || (mode >= 2 && next < 2)) &&
@@ -353,6 +429,21 @@ static int status(void) {
 }
 int main(int argc, char **argv) {
   @autoreleasepool {
+    if (argc == 2 && !strcmp(argv[1], "probe-worker"))
+      return probeWorker(NO);
+    if (argc == 2 && !strcmp(argv[1], "lid-worker"))
+      return probeWorker(YES);
+    if (argc == 2 && !strcmp(argv[1], "report")) {
+      NSDictionary *r = [NSUserDefaults.standardUserDefaults
+          dictionaryForKey:@"compatibility"];
+      puts([probeSummary(r) UTF8String]);
+      if (!r)
+        return 2;
+      if (r[@"lid"] && (![r[@"lid"] hasPrefix:@"PASS:"] ||
+                        ![r[@"lid"] hasSuffix:@"/ matched"]))
+        return 1;
+      return passed(r) ? 0 : 1;
+    }
     if (argc == 2 && !strcmp(argv[1], "status"))
       return status();
     if (argc == 2 && !strcmp(argv[1], "unregister")) {

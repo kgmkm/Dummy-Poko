@@ -7,7 +7,7 @@ build:
 	cp Info.plist $(APP)/Contents/
 	mkdir -p $(APP)/Contents/Resources
 	cp assets/menu.svg $(APP)/Contents/Resources/
-	clang $(FLAGS) $(CORE) src/Menu.m -o $(APP)/Contents/MacOS/Dummy-Poko
+	clang $(FLAGS) $(CORE) src/Menu.m src/Probe.m -o $(APP)/Contents/MacOS/Dummy-Poko
 	codesign --force --sign - $(APP)
 	codesign --verify --strict $(APP)
 install: build
@@ -19,3 +19,9 @@ status:
 test: build
 	clang $(FLAGS) -Isrc $(CORE) tests/check.m -o build/check
 	build/check
+
+.PHONY: report share
+report:
+	@bash service.sh report
+share:
+	@bash service.sh share

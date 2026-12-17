@@ -37,7 +37,14 @@
 make test
 make install
 make status
+make report
 ~~~
+
+安装后，请 AI 助手运行 `make report` 并显示结果。首次启动时请保持开盖并将内置屏幕设为主屏。应用会临时添加屏幕，检查 60 Hz、30 Hz 和防休眠功能，约 30 秒内结束。窗口位置可能改变。屏幕布局必须恢复才能通过。若跳过或失败，请保留 Off 并通过 **Run 30-second check** 重试。系统死机时无法保证恢复。
+
+**可选合盖测试**　连接外部电源且电量至少为 20%，在 Off 下选择 **Test with lid closed**。听到 Ping 后 15 秒内合盖，听到 Glass 后打开。即使无声也请在合盖 30 秒后打开。未听到开始音时不要合盖。测试检查 60 Hz 下连续 17 秒的状态，远程画面需另行确认。
+
+**可选反馈**　AI 应先展示结果并询问用户。运行 `make share` 后，由本人核对预览并输入 SHARE，才会通过 gh 以当前 GitHub 账号在 Hardware compatibility reports 中发布机型标识、系统和应用版本及结果。如果没有对应的 Issue，会先询问是否新建。信息将来可能公开。没有权限时仅在本机查看。
 
 ## 使用方法
 
