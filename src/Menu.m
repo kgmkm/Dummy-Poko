@@ -1,0 +1,374 @@
+#import "Poko.h"
+#import <ServiceManagement/ServiceManagement.h>
+#import <os/log.h>
+#define F(...) [NSString stringWithFormat:__VA_ARGS__]
+static NSString *const bundle = @"local.dummy-poko.Menu";
+static NSString *path(void) {
+  return [NSTemporaryDirectory()
+      stringByAppendingPathComponent:@"local.dummy-poko.status"];
+}
+static double now(void) { return NSDate.date.timeIntervalSince1970; }
+static NSArray *modes(void) {
+  return @[ @"Off", @"Virtual Display", @"Server", @"Eco Server" ];
+}
+static unsigned rate(NSInteger mode) { return mode == 3 ? 30 : 60; }
+@interface Menu : NSObject <NSApplicationDelegate, NSMenuDelegate>
+@end
+static Menu *app;
+@implementation Menu {
+  NSStatusItem *item;
+  id display;
+  NSInteger mode;
+  unsigned attempts, failures;
+  IOPMAssertionID token;
+  double started, lastLease, retryAt;
+  NSString *state, *report;
+  BOOL queued, blocked, initial;
+  double healthySince;
+  NSImage *mascot;
+  Power power;
+}
+- (void)schedule:(double)delay {
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, delay * NSEC_PER_SEC),
+                 dispatch_get_main_queue(), ^{
+                   [self check];
+                 });
+}
+- (void)event {
+  if (queued)
+    return;
+  queued = YES;
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 300 * NSEC_PER_MSEC),
+                 dispatch_get_main_queue(), ^{
+                   self->queued = NO;
+                   [self check];
+                 });
+}
+static void changed(void) {
+  dispatch_async(dispatch_get_main_queue(), ^{
+    [app event];
+  });
+}
+- (void)applicationDidFinishLaunching:(NSNotification *)note {
+  started = now();
+  mascot = [[NSImage alloc]
+      initWithContentsOfURL:[NSBundle.mainBundle URLForResource:@"menu"
+                                                  withExtension:@"svg"]];
+  mascot.template = YES;
+  mascot.size = NSMakeSize(19, 19);
+  mode = [NSUserDefaults.standardUserDefaults integerForKey:@"mode"];
+  if (mode < 0 || mode > 3)
+    mode = 0;
+  item = [NSStatusBar.systemStatusBar
+      statusItemWithLength:NSVariableStatusItemLength];
+  item.menu = [NSMenu new];
+  item.menu.delegate = self;
+  watchPower(changed);
+  for (NSString *name in @[
+         NSWorkspaceDidWakeNotification, NSWorkspaceScreensDidWakeNotification,
+         NSWorkspaceWillSleepNotification
+       ]) {
+    [NSWorkspace.sharedWorkspace.notificationCenter
+        addObserverForName:name
+                    object:nil
+                     queue:NSOperationQueue.mainQueue
+                usingBlock:^(NSNotification *n) {
+                  changed();
+                }];
+  }
+  NSTimer *timer = [NSTimer timerWithTimeInterval:20
+                                          repeats:YES
+                                            block:^(NSTimer *t) {
+                                              [self check];
+                                            }];
+  [NSRunLoop.mainRunLoop addTimer:timer forMode:NSRunLoopCommonModes];
+  [self check];
+}
+- (void)recover {
+  if (attempts >= 3) {
+    blocked = YES;
+    return;
+  }
+  attempts++;
+  switch (attempts) {
+  case 1:
+    retryAt = now() + 2;
+    break;
+  case 2:
+    retryAt = now() + 5;
+    break;
+  default:
+    retryAt = now() + 15;
+  }
+  [self schedule:retryAt - now() + 0.1];
+}
+- (NSString *)inspect {
+  if (!mode)
+    return @"Stopped";
+  if (blocked)
+    return @"Recovery paused — select mode to retry";
+  if (now() < retryAt)
+    return @"Waiting";
+  if (!display) {
+    if (!compatible()) {
+      blocked = YES;
+      return @"Incompatible macOS";
+    }
+    if (existingDisplay()) {
+      blocked = YES;
+      return @"Display already exists";
+    }
+    display = createDisplay(rate(mode));
+    if (!display) {
+      [self recover];
+      return @"Creation failed";
+    }
+    initial = YES;
+    retryAt = now() + 1;
+    [self schedule:1.1];
+    return @"Starting";
+  }
+  unsigned i = identifier(display);
+  NSString *result = health(i, rate(mode));
+  if ([result isEqual:@"Ready"]) {
+    initial = NO;
+    failures = 0;
+    if (!healthySince)
+      healthySince = now();
+    if (now() - healthySince > 60)
+      attempts = 0;
+    return result;
+  }
+  healthySince = 0;
+  if (initial && [result isEqual:@"Mirrored"]) {
+    separate(i);
+    initial = NO;
+    retryAt = now() + 0.7;
+    [self schedule:0.8];
+    return @"Extending";
+  }
+  initial = NO;
+  if ([result isEqual:@"Asleep"])
+    return result;
+  if (++failures < 2) {
+    retryAt = now() + 1;
+    [self schedule:1.1];
+    return result;
+  }
+  failures = 0;
+  if (attempts >= 3) {
+    blocked = YES;
+    return result;
+  }
+  if ([result isEqual:@"Mirrored"])
+    separate(i);
+  else if ([result isEqual:@"Offline"])
+    display = nil;
+  else
+    setRate(display, rate(mode));
+  [self recover];
+  return result;
+}
+- (void)check {
+  @try {
+    power = readPower();
+    state = [self inspect];
+  } @catch (NSException *e) {
+    blocked = YES;
+    state = e.name;
+    os_log_error(OS_LOG_DEFAULT, "Display exception: %{public}@", e.name);
+  }
+  BOOL ready = [state isEqual:@"Ready"];
+  BOOL need = eligible(power, mode >= 2, ready);
+  if (!need || !token || now() - lastLease >= 15 || now() < lastLease ||
+      guardHeld(@(getpid())) == 0) {
+    renewGuard(&token, need, 60);
+    lastLease = now();
+  }
+  BOOL warn =
+      mode &&
+      (!ready || (need && !token) ||
+       (mode >= 2 && (power.lid < 0 || power.ac < 0 || power.battery < 0)));
+  NSString *symbol = warn    ? @"exclamationmark.triangle"
+                     : token ? @"bolt.fill"
+                     : mode  ? @"display"
+                             : @"power";
+  item.button.image = [NSImage imageWithSystemSymbolName:symbol
+                                accessibilityDescription:state];
+  if (mode && mascot && !warn)
+    item.button.image = mascot;
+  item.button.title = token ? @" ⚡" : @" Poko";
+  report =
+      F(@"%@ · %@\nDisplay %u · 1920×1080 @ %u Hz (target)\nLid %@ · %@ · "
+        @"Battery %@\nGuard %@ · Lease %.0f s\nUptime %.0f min · Retries "
+        @"%u/3\nChecked %@",
+        modes()[mode], state, display ? identifier(display) : 0, rate(mode),
+        power.lid < 0 ? @"?"
+        : power.lid   ? @"closed"
+                      : @"open",
+        power.ac < 0 ? @"?"
+        : power.ac   ? @"AC"
+                     : @"Battery",
+        power.battery < 0 ? @"?" : F(@"%d%%", power.battery),
+        token ? @"ON" : @"OFF", token ? MAX(0, 60 - now() + lastLease) : 0.,
+        (now() - started) / 60, attempts,
+        [NSDateFormatter localizedStringFromDate:NSDate.date
+                                       dateStyle:NSDateFormatterShortStyle
+                                       timeStyle:NSDateFormatterMediumStyle]);
+  item.button.toolTip = report;
+  NSDictionary *snapshot = @{
+    @"time" : @(now()),
+    @"pid" : @(getpid()),
+    @"ok" : @(!warn),
+    @"report" : report,
+    @"guard" : @(token != 0)
+  };
+  [snapshot writeToFile:path() atomically:YES];
+}
+- (NSMenuItem *)add:(NSString *)title action:(SEL)selector {
+  NSMenuItem *entry = [item.menu addItemWithTitle:title
+                                           action:selector
+                                    keyEquivalent:@""];
+  entry.target = self;
+  return entry;
+}
+- (void)menuNeedsUpdate:(NSMenu *)menu {
+  [menu removeAllItems];
+  for (NSString *line in [report componentsSeparatedByString:@"\n"])
+    [self add:line action:NULL];
+  [menu addItem:NSMenuItem.separatorItem];
+  for (NSInteger i = 0; i < 4; i++) {
+    NSMenuItem *row =
+        [self add:i ? F(@"%@  ·  %u Hz", modes()[i], rate(i)) : @"Off"
+            action:@selector(selectMode:)];
+    row.tag = i;
+    row.state = i == mode;
+  }
+  [menu addItem:NSMenuItem.separatorItem];
+  SMAppServiceStatus status = SMAppService.mainAppService.status;
+  [self add:status == SMAppServiceStatusRequiresApproval
+                ? @"Approve in Login Items…"
+                : @"Start at Login"
+      action:@selector(login:)]
+      .state = status == SMAppServiceStatusEnabled;
+  [self add:@"Copy Diagnostics" action:@selector(copyInfo:)];
+  [self add:@"About Dummy-Poko" action:@selector(about:)];
+  [self add:@"Quit Dummy-Poko" action:@selector(quit:)];
+}
+- (BOOL)confirm {
+  if (!display || readPower().lid == 0)
+    return YES;
+  NSAlert *a = [NSAlert new];
+  a.messageText = @"Remote access may disconnect";
+  a.informativeText =
+      @"Changing or stopping the display with the lid closed can put this Mac "
+      @"to sleep. 蓋を閉じていると接続が切れる場合があります。";
+  [a addButtonWithTitle:@"Cancel"];
+  [a addButtonWithTitle:@"Continue"];
+  return a.runModal == NSAlertSecondButtonReturn;
+}
+- (void)selectMode:(NSMenuItem *)sender {
+  NSInteger next = sender.tag;
+  BOOL change = rate(next) != rate(mode);
+  if ((!next || change || blocked || (mode >= 2 && next < 2)) &&
+      ![self confirm])
+    return;
+  if (next >= 2 && mode < 2) {
+    NSAlert *a = [NSAlert new];
+    a.messageText = @"Keep the display awake while unattended?";
+    a.informativeText =
+        @"On AC with the lid closed, automatic locking may be delayed. Lock "
+        @"manually before leaving. "
+        @"自動ロックが遅れる場合があります。離席時は手動でロックしてください。";
+    [a addButtonWithTitle:@"Cancel"];
+    [a addButtonWithTitle:@"Enable"];
+    if (a.runModal != NSAlertSecondButtonReturn)
+      return;
+  }
+  mode = next;
+  blocked = NO;
+  attempts = failures = 0;
+  retryAt = 0;
+  [NSUserDefaults.standardUserDefaults setInteger:mode forKey:@"mode"];
+  healthySince = 0;
+  if (!mode) {
+    renewGuard(&token, NO, 60);
+    display = nil;
+  } else if (change && display) {
+    @try {
+      setRate(display, rate(mode));
+    } @catch (NSException *e) {
+      blocked = YES;
+    }
+  }
+  [self check];
+}
+- (void)login:(id)sender {
+  SMAppService *service = SMAppService.mainAppService;
+  if (service.status == SMAppServiceStatusRequiresApproval) {
+    [SMAppService openSystemSettingsLoginItems];
+    return;
+  }
+  NSError *err = nil;
+  if (service.status == SMAppServiceStatusEnabled)
+    [service unregisterAndReturnError:&err];
+  else
+    [service registerAndReturnError:&err];
+  if (err)
+    [[NSAlert alertWithError:err] runModal];
+}
+- (void)copyInfo:(id)sender {
+  [NSPasteboard.generalPasteboard clearContents];
+  [NSPasteboard.generalPasteboard setString:report
+                                    forType:NSPasteboardTypeString];
+}
+- (void)about:(id)sender {
+  [NSApp orderFrontStandardAboutPanel:nil];
+}
+- (void)quit:(id)sender {
+  if ([self confirm])
+    [NSApp terminate:nil];
+}
+- (void)applicationWillTerminate:(NSNotification *)n {
+  renewGuard(&token, NO, 60);
+  unlink(path().fileSystemRepresentation);
+}
+@end
+static int status(void) {
+  NSDictionary *s = [NSDictionary dictionaryWithContentsOfFile:path()];
+  NSRunningApplication *running = [NSRunningApplication
+      runningApplicationWithProcessIdentifier:[s[@"pid"] intValue]];
+  if (!s || ![running.bundleIdentifier isEqual:bundle] ||
+      now() - [s[@"time"] doubleValue] > 45) {
+    puts("Stopped or stale");
+    return 1;
+  }
+  puts([s[@"report"] UTF8String]);
+  int held = guardHeld(s[@"pid"]);
+  if (held != [s[@"guard"] boolValue]) {
+    puts("Guard assertion mismatch");
+    return 1;
+  }
+  return [s[@"ok"] boolValue] ? 0 : 1;
+}
+int main(int argc, char **argv) {
+  @autoreleasepool {
+    if (argc == 2 && !strcmp(argv[1], "status"))
+      return status();
+    if (argc == 2 && !strcmp(argv[1], "unregister")) {
+      SMAppService *s = SMAppService.mainAppService;
+      if (s.status == SMAppServiceStatusEnabled ||
+          s.status == SMAppServiceStatusRequiresApproval)
+        return [s unregisterAndReturnError:nil] ? 0 : 1;
+      return 0;
+    }
+    [NSApplication sharedApplication];
+    if ([NSRunningApplication runningApplicationsWithBundleIdentifier:bundle]
+            .count > 1)
+      return 1;
+    app = [Menu new];
+    NSApp.delegate = app;
+    [NSApp run];
+    return 0;
+  }
+}
