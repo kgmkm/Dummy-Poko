@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
+<title id="title">Dummy-Poko — a smiling HDMI plug with screen ears</title>
+<circle cx="128" cy="128" r="121" fill="#fff0ce"/>
+<g stroke="#182642" stroke-width="8" stroke-linejoin="round" stroke-linecap="round">
+<path fill="#ff855f" d="M49 97Q22 44 55 40Q79 34 94 77M162 77Q177 34 201 40Q234 44 207 97"/>
+<path fill="#f9bd4e" d="M82 161h92v45l-14 14H96l-14-14z"/>
+<path d="M101 196v10m18-10v10m18-10v10m18-10v10" stroke-width="6"/>
+<rect x="38" y="65" width="180" height="116" rx="32" fill="#43d5c0"/>
+<rect x="55" y="82" width="146" height="80" rx="21" fill="#182642"/>
+<path stroke="#fff4d9" d="M91 111v12m74-12v12m-50 5q13 16 26 0"/>
+<path stroke="#ff916e" stroke-width="6" d="M79 136h10m78 0h10"/>
+</g></svg>
