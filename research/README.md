@@ -1,9 +1,9 @@
 # Display backend laboratory
 
-This target is separate from the app. The installed app still uses A. Build on a Mac you can reach physically. Never run these experiments on a remote-only machine. Save work first. Do not run two display owners at once.
+This target is separate from the app. The menu app supports both implementations. Build on a Mac you can reach physically. Never run these experiments on a remote-only machine. Save work first. Do not run two display owners at once.
 
 1. Open the lid, use AC power and disconnect external screens. Select Off and quit Dummy-Poko. Verify only the internal panel is active.
-2. Run `make research`. The A executable links VirtualDisplay.m. B links B.m instead. Both use DisplayChecks.m and the same Probe.m worker and supervisor.
+2. Run `make research`. The A executable links VirtualDisplay.m. B links CoreDisplayBackend.m instead. Both use DisplayChecks.m and the same Probe.m worker and supervisor.
 3. Run `bash research/select.sh auto`. A is preferred. Only a failed compatibility preflight (code 11) can select B. The script stops on an unknown error, failed screen test, or incomplete cleanup.
 4. Run `bash research/select.sh simulate-missing-A` to inject code 11 before creation. This does not change the OS. Check for PASS and matching layout.
 5. Only after an open-lid pass, run `build/probe-B lid` locally. Close within 15 seconds of Ping and reopen at Glass or after 30 seconds even if silent. If Ping is absent keep the lid open. The clock does not guarantee recovery from a frozen OS. Test remote video separately.

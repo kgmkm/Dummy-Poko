@@ -20,3 +20,15 @@ NSDictionary *runProbe(BOOL lid);
 NSString *probeSummary(NSDictionary *result);
 NSString *probeVersion(void);
 BOOL passed(NSDictionary *result);
+
+// Backend choice is pinned while a screen or a probe is active.
+BOOL compatibleA(void);
+BOOL compatibleB(void);
+id createDisplayA(unsigned hz);
+id createDisplayB(unsigned hz);
+unsigned identifierA(id display);
+unsigned identifierB(id display);
+NSString *resolveBackend(NSString *choice, BOOL hasA, BOOL hasB);
+void chooseBackend(NSString *choice);
+NSString *backend(void);
+NSString *resultKey(void);

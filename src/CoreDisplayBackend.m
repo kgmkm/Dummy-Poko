@@ -37,7 +37,7 @@ static void *library(void) {
   return lib;
 }
 static BOOL hasSymbols(void);
-BOOL compatible(void) {
+BOOL compatibleB(void) {
 #if !defined(__arm64__)
   return NO;
 #endif
@@ -56,8 +56,8 @@ static BOOL hasSymbols(void) {
          dlsym(lib, "CDVirtualDisplayApplySettingsDictionary") &&
          dlsym(lib, "CDVirtualDisplayDestroy");
 }
-id createDisplay(unsigned hz) {
-  if (!compatible())
+id createDisplayB(unsigned hz) {
+  if (!compatibleB())
     return nil;
   void *lib = library();
   Create create = dlsym(lib, "CDVirtualDisplayCreateWithOptions");
@@ -83,7 +83,7 @@ id createDisplay(unsigned hz) {
     @"VirtualDisplayVerticalImageSize" : @299.0,
     @"VirtualDisplayMaxPixelsWide" : @1920u,
     @"VirtualDisplayMaxPixelsHigh" : @1080u,
-    @"VirtualDisplayName" : @"Poko Lab",
+    @"VirtualDisplayName" : @"Server Display",
     @"com.apple.windowserver.virtualDisplayInfoDictionary" : info
   };
   ProbeDisplay *d = [ProbeDisplay new];
@@ -105,4 +105,4 @@ id createDisplay(unsigned hz) {
     return nil;
   return d;
 }
-unsigned identifier(id d) { return d ? ((ProbeDisplay *)d)->displayID : 0; }
+unsigned identifierB(id d) { return d ? ((ProbeDisplay *)d)->displayID : 0; }

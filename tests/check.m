@@ -11,7 +11,15 @@ int main(int argc, char **argv) {
               assert(eligible(p, s, h) ==
                      (lid == 1 && ac == 1 && b >= 20 && s && h));
             }
-    assert(compatible());
+    assert([resolveBackend(@"Auto", YES, YES) isEqual:@"A"]);
+    assert([resolveBackend(@"Auto", NO, YES) isEqual:@"B"]);
+    assert([resolveBackend(@"Auto", NO, NO) isEqual:@"Unavailable"]);
+    assert([resolveBackend(@"A", NO, YES) isEqual:@"A"]);
+    assert([resolveBackend(@"B", YES, NO) isEqual:@"B"]);
+    assert([resolveBackend(@"invalid", YES, YES) isEqual:@"Unavailable"]);
+    chooseBackend(@"Auto");
+    if (!compatible())
+      return 11;
     Power p = readPower();
     printf("lid=%d ac=%d battery=%d\n", p.lid, p.ac, p.battery);
     if (argc == 2 && !strcmp(argv[1], "lease")) {

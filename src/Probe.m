@@ -165,6 +165,7 @@ NSString *probeVersion(void) {
 static NSDictionary *result(NSString *outcome, NSString *restore) {
   return @{
     @"model" : model(),
+    @"backend" : backend(),
     @"version" : probeVersion(),
     @"result" : outcome,
     @"layout" : restore
@@ -174,11 +175,11 @@ NSString *probeSummary(NSDictionary *r) {
   if (!r)
     return @"Not tested";
   return [NSString
-      stringWithFormat:
-          @"Dummy-Poko %@\nModel: %@\nOpen-lid check: %@\nScreen layout: "
-          @"%@\nClosed-lid check: %@\nRemote access: untested",
-          r[@"version"], r[@"model"], r[@"result"], r[@"layout"],
-          r[@"lid"] ?: @"untested"];
+      stringWithFormat:@"Dummy-Poko %@\nBackend: %@\nModel: %@\nOpen-lid "
+                       @"check: %@\nScreen layout: "
+                       @"%@\nClosed-lid check: %@\nRemote access: untested",
+                       r[@"version"], r[@"backend"], r[@"model"], r[@"result"],
+                       r[@"layout"], r[@"lid"] ?: @"untested"];
 }
 NSDictionary *runProbe(BOOL lid) {
   NSDictionary *before = layout();
@@ -191,6 +192,9 @@ NSDictionary *runProbe(BOOL lid) {
   NSTask *task = [NSTask new];
   task.executableURL = NSBundle.mainBundle.executableURL;
   task.arguments = @[ lid ? @"lid-worker" : @"probe-worker" ];
+#if !defined(ONLY_A) && !defined(ONLY_B)
+  task.arguments = [task.arguments arrayByAddingObject:backend()];
+#endif
 
   // A second deadline in the parent covers hangs before worker main().
   dispatch_semaphore_t done = dispatch_semaphore_create(0);
@@ -234,7 +238,8 @@ NSDictionary *runProbe(BOOL lid) {
   return result(outcome, @"CHECK MANUALLY");
 }
 BOOL passed(NSDictionary *r) {
-  return [r[@"result"] hasPrefix:@"PASS:"] &&
+  return [r[@"backend"] isEqual:backend()] &&
+         [r[@"result"] hasPrefix:@"PASS:"] &&
          [r[@"layout"] isEqual:@"matched"] &&
          [r[@"version"] isEqual:probeVersion()];
 }

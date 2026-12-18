@@ -23,7 +23,7 @@
 @end
 
 // Compare individual type encodings, ignoring ABI-specific stack offsets.
-BOOL compatible(void) {
+BOOL compatibleA(void) {
   NSDictionary *schema = @{
     @"CGVirtualDisplayDescriptor" : @{
       @"setName:" : @"v@",
@@ -72,7 +72,7 @@ BOOL compatible(void) {
   return YES;
 }
 
-unsigned identifier(id display) { return [(VD *)display displayID]; }
+unsigned identifierA(id display) { return [(VD *)display displayID]; }
 static BOOL configure(id display, unsigned hz) {
   VDMode *mode = [(VDMode *)[NSClassFromString(@"CGVirtualDisplayMode") alloc]
       initWithWidth:1920
@@ -91,8 +91,8 @@ static BOOL configure(id display, unsigned hz) {
   s.modes = @[ mode, other ];
   return [(VD *)display applySettings:s];
 }
-id createDisplay(unsigned hz) {
-  if (!compatible() || existingDisplay())
+id createDisplayA(unsigned hz) {
+  if (!compatibleA() || existingDisplay())
     return nil;
   VDDescriptor *d = [NSClassFromString(@"CGVirtualDisplayDescriptor") new];
   d.name = @"Server Display";

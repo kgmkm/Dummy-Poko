@@ -48,6 +48,8 @@ After installation run `make report` locally. On first launch the app briefly ad
 
 ## Usage
 
+With the lid open, choose Off and wait for the internal display to return before selecting **Auto / Backend A / Backend B**. Auto prefers A and only falls back when A fails the preflight before creation. B is experimental and limited to arm64 build 25G83. Check results are separate per backend. After a change, wait for a pass before enabling a mode. Eco Server (30 Hz) is recommended for routine remote use.
+
 Check remote access before closing the lid. Choose a mode and wait for Ready. The bolt indicates an active guard. Use Copy Diagnostics or make status to check the latest result. Start at Login is optional. The app remembers your mode across launches. Off removes the screen. Quit exits the app. Lock manually before leaving.
 
 ## Uninstallation

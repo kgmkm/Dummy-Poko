@@ -1,6 +1,7 @@
 APP = build/Dummy-Poko.app
 FLAGS = -mmacosx-version-min=13.0 -fobjc-arc -Wall -framework AppKit -framework IOKit -framework ServiceManagement
-CORE = src/DisplayGuard.m src/DisplayChecks.m src/VirtualDisplay.m
+BASE = src/DisplayGuard.m src/DisplayChecks.m src/Backend.m
+CORE = $(BASE) src/VirtualDisplay.m src/CoreDisplayBackend.m
 .PHONY: build install uninstall status test
 build:
 	mkdir -p $(APP)/Contents/MacOS
@@ -29,5 +30,5 @@ share:
 .PHONY: research
 research:
 	mkdir -p build
-	clang $(FLAGS) -Isrc $(CORE) src/Probe.m research/Check.m -o build/probe-A
-	clang $(FLAGS) -Isrc src/DisplayChecks.m src/DisplayGuard.m src/Probe.m research/B.m research/Check.m -o build/probe-B
+	clang $(FLAGS) -Isrc -DONLY_A $(BASE) src/VirtualDisplay.m src/Probe.m research/Check.m -o build/probe-A
+	clang $(FLAGS) -Isrc -DONLY_B $(BASE) src/Probe.m src/CoreDisplayBackend.m research/Check.m -o build/probe-B

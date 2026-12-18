@@ -86,10 +86,11 @@ static void changed(void) {
                                             }];
   [NSRunLoop.mainRunLoop addTimer:timer forMode:NSRunLoopCommonModes];
   NSDictionary *last =
-      [NSUserDefaults.standardUserDefaults dictionaryForKey:@"compatibility"];
-  if (!passed(last))
+      [NSUserDefaults.standardUserDefaults dictionaryForKey:resultKey()];
+  if (!passed(last) || !compatible())
     mode = 0;
-  if (!last)
+  if ((!last || ![last[@"version"] isEqual:probeVersion()]) && compatible() &&
+      readPower().lid == 0 && !existingDisplay())
     [self testHardware:nil];
   [self check];
 }
@@ -97,8 +98,8 @@ static void changed(void) {
   if (!controls)
     return;
   NSDictionary *last =
-      [NSUserDefaults.standardUserDefaults dictionaryForKey:@"compatibility"];
-  heading.stringValue = F(@"%@  ·  %@", modes()[mode], state);
+      [NSUserDefaults.standardUserDefaults dictionaryForKey:resultKey()];
+  heading.stringValue = F(@"%@ · %@ · %@", backend(), modes()[mode], state);
   details.stringValue=testing?state:(last[@"lid"]?:last[@"result"]?:@"Not tested");
   lidButton.enabled = !testing && !mode && passed(last);
   menuButton.enabled = !testing;
@@ -169,19 +170,18 @@ static void changed(void) {
   testing = YES;
   [NSUserDefaults.standardUserDefaults setInteger:0 forKey:@"mode"];
   if (!lid)
-    [NSUserDefaults.standardUserDefaults removeObjectForKey:@"compatibility"];
+    [NSUserDefaults.standardUserDefaults removeObjectForKey:resultKey()];
   [self check];
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
     NSDictionary *r = runProbe(lid);
     dispatch_async(dispatch_get_main_queue(), ^{
       NSMutableDictionary *saved =
           lid ? [[NSUserDefaults.standardUserDefaults
-                    dictionaryForKey:@"compatibility"] mutableCopy]
+                    dictionaryForKey:resultKey()] mutableCopy]
               : [r mutableCopy];
       if (lid)
         saved[@"lid"] = F(@"%@ / %@", r[@"result"], r[@"layout"]);
-      [NSUserDefaults.standardUserDefaults setObject:saved
-                                              forKey:@"compatibility"];
+      [NSUserDefaults.standardUserDefaults setObject:saved forKey:resultKey()];
       self->testing = NO;
       [self check];
     });
@@ -189,7 +189,7 @@ static void changed(void) {
 }
 - (void)copyTest:(id)sender {
   NSString *summary = probeSummary(
-      [NSUserDefaults.standardUserDefaults dictionaryForKey:@"compatibility"]);
+      [NSUserDefaults.standardUserDefaults dictionaryForKey:resultKey()]);
   [NSPasteboard.generalPasteboard clearContents];
   [NSPasteboard.generalPasteboard setString:summary
                                     forType:NSPasteboardTypeString];
@@ -218,7 +218,7 @@ static void changed(void) {
                       : @"Testing… keep lid open";
   if (!mode) {
     NSDictionary *last =
-        [NSUserDefaults.standardUserDefaults dictionaryForKey:@"compatibility"];
+        [NSUserDefaults.standardUserDefaults dictionaryForKey:resultKey()];
     return passed(last) ? @"Test passed" : @"Check test result";
   }
   if (blocked)
@@ -334,6 +334,9 @@ static void changed(void) {
         [NSDateFormatter localizedStringFromDate:NSDate.date
                                        dateStyle:NSDateFormatterShortStyle
                                        timeStyle:NSDateFormatterMediumStyle]);
+  report = F(@"%@\nBackend: %@ (%@)", report, backend(),
+             [NSUserDefaults.standardUserDefaults stringForKey:@"backend"]
+                 ?: @"Auto");
   item.button.toolTip = [@"Dummy-Poko\n" stringByAppendingString:report];
   [self refreshWindow];
   NSDictionary *snapshot = @{
@@ -361,7 +364,7 @@ static void changed(void) {
   if (testing)
     return;
   NSDictionary *last =
-      [NSUserDefaults.standardUserDefaults dictionaryForKey:@"compatibility"];
+      [NSUserDefaults.standardUserDefaults dictionaryForKey:resultKey()];
   [self add:last[@"result"] ?: @"Not tested" action:NULL];
   [self add:last[@"layout"] ?: @"" action:NULL];
   if (!mode)
@@ -372,6 +375,28 @@ static void changed(void) {
     [self add:@"Test with lid closed…" action:@selector(testHardware:)].tag =
         20;
   [self add:@"Copy Compatibility Report" action:@selector(copyTest:)];
+  [menu addItem:NSMenuItem.separatorItem];
+  NSString *choice =
+      [NSUserDefaults.standardUserDefaults stringForKey:@"backend"] ?: @"Auto";
+  if (mode)
+    [self add:@"Select Off to switch backend" action:NULL];
+  else {
+    NSArray *choices = @[ @"Auto", @"A", @"B" ];
+    for (NSInteger j = 0; j < 3; j++) {
+      BOOL available = j == 0 || (j == 1 ? compatibleA() : compatibleB());
+      NSString *title = @[
+        @"Auto (A first)", @"Backend A · CoreGraphics",
+        @"Backend B · CoreDisplay (experimental)"
+      ][j];
+      NSMenuItem *entry = [self
+             add:available ? title
+                           : [title stringByAppendingString:@" — unavailable"]
+          action:available ? @selector(switchBackend:) : NULL];
+      entry.tag = j;
+      entry.state = [choice isEqual:choices[j]];
+    }
+  }
+  [menu addItem:NSMenuItem.separatorItem];
   for (NSInteger i = 0; i < (passed(last) ? 4 : 1); i++) {
     NSMenuItem *row =
         [self add:i ? F(@"%@  ·  %u Hz", modes()[i], rate(i)) : @"Off"
@@ -390,6 +415,28 @@ static void changed(void) {
   [self add:@"About Dummy-Poko" action:@selector(about:)];
   [self add:@"Quit Dummy-Poko" action:@selector(quit:)];
 }
+- (void)switchBackend:(NSMenuItem *)sender {
+  if (testing || mode || display)
+    return;
+  if (readPower().lid != 0 || existingDisplay() ||
+      !CGDisplayIsBuiltin(CGMainDisplayID())) {
+    NSAlert *a = [NSAlert new];
+    a.messageText =
+        @"Open the lid and wait for the internal main display to return.";
+    [a runModal];
+    return;
+  }
+  NSString *choice = @[ @"Auto", @"A", @"B" ][sender.tag];
+  chooseBackend(choice);
+  [NSUserDefaults.standardUserDefaults setObject:choice forKey:@"backend"];
+  [NSUserDefaults.standardUserDefaults setInteger:0 forKey:@"mode"];
+  blocked = NO;
+  attempts = failures = 0;
+  [self check];
+  if (compatible() && !passed([NSUserDefaults.standardUserDefaults
+                          dictionaryForKey:resultKey()]))
+    [self testHardware:nil];
+}
 - (BOOL)confirm {
   if (!display || readPower().lid == 0)
     return YES;
@@ -406,6 +453,9 @@ static void changed(void) {
   if (testing)
     return;
   NSInteger next = sender.tag;
+  if (next && (!compatible() || !passed([NSUserDefaults.standardUserDefaults
+                                    dictionaryForKey:resultKey()])))
+    return;
   BOOL change = rate(next) != rate(mode);
   if ((!next || change || blocked || (mode >= 2 && next < 2)) &&
       ![self confirm])
@@ -490,13 +540,14 @@ static int status(void) {
 }
 int main(int argc, char **argv) {
   @autoreleasepool {
-    if (argc == 2 && !strcmp(argv[1], "probe-worker"))
-      return probeWorker(NO);
-    if (argc == 2 && !strcmp(argv[1], "lid-worker"))
-      return probeWorker(YES);
+    if (argc == 3 &&
+        (!strcmp(argv[1], "probe-worker") || !strcmp(argv[1], "lid-worker"))) {
+      chooseBackend([NSString stringWithUTF8String:argv[2]]);
+      return probeWorker(!strcmp(argv[1], "lid-worker"));
+    }
     if (argc == 2 && !strcmp(argv[1], "report")) {
-      NSDictionary *r = [NSUserDefaults.standardUserDefaults
-          dictionaryForKey:@"compatibility"];
+      NSDictionary *r =
+          [NSUserDefaults.standardUserDefaults dictionaryForKey:resultKey()];
       puts([probeSummary(r) UTF8String]);
       if (!r)
         return 2;

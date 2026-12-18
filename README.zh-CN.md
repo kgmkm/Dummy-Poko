@@ -48,6 +48,8 @@ make report
 
 ## 使用方法
 
+打开上盖，选择 Off，等待内置屏幕恢复后再选 **Auto / Backend A / Backend B**。Auto 优先使用 A，仅在创建前的兼容性检查确认 A 不可用时选择 B。B 为实验功能，仅适用于 arm64 系统版本 25G83。两个后端分别保存测试结果。通过测试后再选择模式。日常远程操作推荐 Eco Server（30 Hz）。
+
 选择模式，等待显示 Ready，确认远程操作正常后再合盖。闪电表示正在防止屏幕休眠。使用 Copy Diagnostics 或 make status 查看状态。可选择 Start at Login。重新启动应用时会恢复上次的模式。Off 移除虚拟屏幕，Quit 退出应用。离开时请手动锁屏。
 
 ## 卸载
