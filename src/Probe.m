@@ -12,6 +12,9 @@ static BOOL settle(id v, unsigned i, unsigned hz) {
     if (readPower().lid != 0)
       return NO;
     NSString *s = health(i, hz);
+    if (getenv("POKO_PROBE_TRACE"))
+      fprintf(stderr, "display=%u requested=%u sample=%d state=%s\n", i, hz, n,
+              s.UTF8String);
     if ([s isEqual:@"Ready"]) {
       if (++consecutive == 4)
         return YES;

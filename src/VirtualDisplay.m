@@ -72,40 +72,7 @@ BOOL compatible(void) {
   return YES;
 }
 
-BOOL existingDisplay(void) {
-  CGDirectDisplayID ids[32];
-  uint32_t n = 0;
-  if (CGGetOnlineDisplayList(32, ids, &n))
-    return YES;
-  for (unsigned j = 0; j < n; j++) {
-    unsigned i = ids[j];
-    if (CGDisplayVendorNumber(i) == 0x1234 && CGDisplayModelNumber(i) == 1080 &&
-        CGDisplaySerialNumber(i) == 7319)
-      return YES;
-  }
-  return NO;
-}
 unsigned identifier(id display) { return [(VD *)display displayID]; }
-BOOL setRate(id display, unsigned hz) {
-  unsigned i = identifier(display);
-  if (!i)
-    return NO;
-  CFArrayRef modes = CGDisplayCopyAllDisplayModes(i, NULL);
-  if (!modes)
-    return NO;
-  BOOL ok = NO;
-  for (CFIndex j = 0; j < CFArrayGetCount(modes); j++) {
-    CGDisplayModeRef m = (CGDisplayModeRef)CFArrayGetValueAtIndex(modes, j);
-    if (CGDisplayModeGetPixelWidth(m) == 1920 &&
-        CGDisplayModeGetPixelHeight(m) == 1080 &&
-        fabs(CGDisplayModeGetRefreshRate(m) - hz) < 0.5) {
-      ok = CGDisplaySetDisplayMode(i, m, NULL) == kCGErrorSuccess;
-      break;
-    }
-  }
-  CFRelease(modes);
-  return ok;
-}
 static BOOL configure(id display, unsigned hz) {
   VDMode *mode = [(VDMode *)[NSClassFromString(@"CGVirtualDisplayMode") alloc]
       initWithWidth:1920
@@ -144,46 +111,4 @@ id createDisplay(unsigned hz) {
   VD *v = [(VD *)[NSClassFromString(@"CGVirtualDisplay") alloc]
       initWithDescriptor:d];
   return configure(v, hz) ? v : nil;
-}
-BOOL separate(unsigned i) {
-  CGDirectDisplayID ids[16];
-  uint32_t n = 0;
-  if (CGGetOnlineDisplayList(16, ids, &n))
-    return NO;
-  CGDisplayConfigRef cfg;
-  if (CGBeginDisplayConfiguration(&cfg))
-    return NO;
-  for (unsigned j = 0; j < n; j++) {
-    if (ids[j] == i || CGDisplayMirrorsDisplay(ids[j]) == i) {
-      if (CGConfigureDisplayMirrorOfDisplay(cfg, ids[j],
-                                            kCGNullDirectDisplay)) {
-        CGCancelDisplayConfiguration(cfg);
-        return NO;
-      }
-    }
-  }
-  if (CGCompleteDisplayConfiguration(cfg, kCGConfigureForAppOnly))
-    return NO;
-
-  return YES;
-}
-NSString *health(unsigned i, unsigned hz) {
-  if (!i || !CGDisplayIsOnline(i))
-    return @"Offline";
-  if (CGDisplayIsInMirrorSet(i))
-    return @"Mirrored";
-  if (CGDisplayIsAsleep(i))
-    return @"Asleep";
-  if (!CGDisplayIsActive(i))
-    return @"Inactive";
-  CGDisplayModeRef mode = CGDisplayCopyDisplayMode(i);
-  if (!mode)
-    return @"No mode";
-  double rate = CGDisplayModeGetRefreshRate(mode);
-  size_t w = CGDisplayModeGetPixelWidth(mode),
-         h = CGDisplayModeGetPixelHeight(mode);
-  CGDisplayModeRelease(mode);
-  if (w != 1920 || h != 1080 || fabs(rate - hz) > 0.5)
-    return [NSString stringWithFormat:@"%zux%zu %.1f Hz", w, h, rate];
-  return @"Ready";
 }
