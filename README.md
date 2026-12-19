@@ -17,7 +17,7 @@ Run a MacBook with the lid closed without an HDMI dummy plug. Dummy-Poko creates
 
 ## Features
 
-Choose a mode in the **Poko** menu. First launch starts **Off**. **Virtual Display** adds a 1080p screen at 60 Hz. **Server** adds idle display sleep prevention. **Eco Server** requests 30 Hz. Power savings have not been measured.
+**Enable virtual display** adds a 1080p screen. **Server (prevent display sleep)** controls idle display sleep prevention independently. Choose **Refresh rate → 30 Hz** (default) or **60 Hz** with either setting. The display starts disabled on a new installation. Disabling it releases the guard but remembers the server and refresh preferences.
 
 The guard requires a healthy display, a closed lid, AC and at least 20% battery. A 60-second lease expires if the app stalls. The app checks notifications and rechecks every 20 seconds.
 
@@ -29,7 +29,7 @@ Requires macOS 13 or later and Xcode Command Line Tools. Development machine: M1
 
 Open the lid and extract the ZIP. Give a local agent the project folder and this prompt.
 
-> Inspect Makefile and service.sh. Check macOS, a graphical session, make and clang. Stop if an older version is running or installed. Run make test and make install as the current user, then make status. Leave Off selected. Report errors and stop without changing security or power settings.
+> Inspect Makefile and service.sh. Check macOS, a graphical session, make and clang. Stop if an older version is running or installed. Run make test and make install as the current user, then make status. Leave the display disabled. Report errors and stop without changing security or power settings.
 
 The app installs in ~/Applications. For manual installation run the commands below.
 
@@ -40,23 +40,23 @@ make status
 make report
 ~~~
 
-After installation run `make report` locally. On first launch the app briefly adds a display, checks 60 and 30 Hz and the power assertion, then exits the test in about 30 seconds or less. Keep the lid open and use the internal main display. Windows may move. PASS requires matching screen layouts. On SKIP or failure, stay Off and use **Run 30-second check** to retry. A timeout cannot recover a frozen OS.
+After installation run `make report` locally. On first launch the app briefly adds a display, checks 60 and 30 Hz and the power assertion, then exits the test in about 30 seconds or less. Keep the lid open and use the internal main display. Windows may move. PASS requires matching screen layouts. On SKIP or failure, keep the display disabled and use **Run 30-second check** to retry. A timeout cannot recover a frozen OS.
 
-**Optional physical test.** In Off choose **Test with lid closed** on AC with at least 20% battery. Close within 15 seconds of Ping. Open at Glass or after 30 seconds even if silent. If no Ping, leave open. A pass checks 17 seconds at 60 Hz, not remote access. Verify remote video separately.
+**Optional physical test.** With the display disabled, choose **Test with lid closed** on AC with at least 20% battery. Close within 15 seconds of Ping. Open at Glass or after 30 seconds even if silent. If no Ping, leave open. A pass checks 17 seconds at 60 Hz, not remote access. Verify remote video separately.
 
 **Optional sharing.** Agents should show the result and ask before sharing. Only the user should confirm `make share` by typing SHARE after reviewing the preview. It uses gh to post the model identifier, OS/app versions and results to the Hardware compatibility reports issue as your GitHub account. If no thread exists, you can confirm creation of a new issue. The report may become public. Without access, keep the report local.
 
 ## Usage
 
-The menu bar shows the active backend and refresh rate. A lightning bolt means idle display sleep prevention is active. Click to switch modes, run diagnostics or change settings. Choose Settings → Show icon only for a crowded menu bar. Reopen Dummy-Poko in Finder for the same controls.
+The menu bar shows the active backend and refresh rate. A lightning bolt means idle display sleep prevention is active. Click to change display settings, run diagnostics or change settings. Choose Settings → Show icon only for a crowded menu bar. Reopen Dummy-Poko in Finder for the same controls.
 
-With the lid open, choose Off and wait for the internal display to return before selecting **Auto / Backend A / Backend B**. Auto prefers A and only falls back when A fails the preflight before creation. B is experimental and limited to arm64 build 25G83. Check results are separate per backend. After a change, wait for a pass before enabling a mode. Eco Server (30 Hz) is recommended for routine remote use.
+With the lid open, disable the virtual display and wait for the internal screen before switching backends. Auto prefers A. It only tries B if A fails preflight. B is experimental and limited to arm64 build 25G83. Checks are saved separately for each backend.
 
-Check remote access before closing the lid. Choose a mode and wait for Ready. The bolt indicates an active guard. Use Copy Diagnostics or make status to check the latest result. Start at Login is optional. The app remembers your mode across launches. Off removes the screen. Quit exits the app. Lock manually before leaving.
+Enable the display, select Server if needed and check remote access before closing the lid. The bolt indicates active sleep prevention. Lock manually before leaving. Existing users retain their previous refresh rate.
 
 ## Uninstallation
 
-Open the lid, choose Off, then Quit Dummy-Poko. Run the following in the source directory to remove the app, login registration and saved mode.
+Open the lid, disable the display, then Quit Dummy-Poko. Run the following in the source directory to remove the app, login registration and saved settings.
 
 ~~~sh
 make uninstall
@@ -65,7 +65,7 @@ make uninstall
 ## Known limitations
 
 - Automatic lock may be delayed. Unplugging AC may put the Mac to sleep. A virtual screen remains on battery until stopped.
-- No protection against forced sleep or FileVault prompts. After updates test locally. A process crash requires manual relaunch. Recovery stops after three retries without sustained health. Select the mode again to retry.
+- No protection against forced sleep or FileVault prompts. After updates test locally. A process crash requires manual relaunch. Recovery stops after three retries without sustained health. Choose Retry recovery to try again.
 - Black screens occurred during earlier remote tests. Try reconnecting or open the lid. Avoid unattended operation until you have checked recovery and thermal behavior on your Mac.
 
 ## License

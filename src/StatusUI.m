@@ -109,8 +109,8 @@
        _guarded ? accent : NSColor.secondaryLabelColor, NSTextAlignmentRight);
   line(_mode >= 2 ? label(@"離席時は手動で画面をロック",
                           @"Lock manually before stepping away")
-                  : label(@"モードは次回起動時も維持されます",
-                          @"Mode is remembered on relaunch"),
+                  : label(@"設定は次回起動時も維持されます",
+                          @"Settings are remembered on relaunch"),
        NSMakeRect(18, 7, 270, 17), [NSFont systemFontOfSize:11],
        NSColor.secondaryLabelColor, NSTextAlignmentLeft);
   return box;

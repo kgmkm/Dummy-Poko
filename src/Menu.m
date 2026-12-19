@@ -9,9 +9,21 @@ static NSString *path(void) {
 }
 static double now(void) { return NSDate.date.timeIntervalSince1970; }
 static NSArray *modes(void) {
-  return @[ @"Off", @"Virtual Display", @"Server", @"Eco Server" ];
+  return @[ @"Off", @"Virtual Display", @"Server" ];
 }
-static unsigned rate(NSInteger mode) { return mode == 3 ? 30 : 60; }
+// A disabled display has no active guard. Keep the server preference
+// independently so the next enable restores the user's chosen policy.
+static NSDictionary *preferences(NSUserDefaults *prefs) {
+  NSDictionary *stored = [prefs dictionaryForKey:@"displaySettings"];
+  if (stored)
+    return stored;
+  NSInteger legacy = [prefs integerForKey:@"mode"];
+  return @{
+    @"enabled" : @(legacy >= 1 && legacy <= 3),
+    @"server" : @(legacy == 2 || legacy == 3),
+    @"hz" : @(legacy == 1 || legacy == 2 ? 60 : 30)
+  };
+}
 @interface Menu : NSObject <NSApplicationDelegate, NSMenuDelegate>
 @end
 static Menu *app;
@@ -22,7 +34,9 @@ static Menu *app;
   NSStatusItem *item;
   PokoStatus *ui;
   id display;
-  NSInteger mode;
+  NSInteger mode; // effective state: off, screen only, or guarded screen
+  BOOL server;
+  unsigned hz;
   unsigned attempts, failures;
   IOPMAssertionID token;
   double started, lastLease, retryAt;
@@ -61,9 +75,10 @@ static void changed(void) {
                                                   withExtension:@"svg"]];
   mascot.template = YES;
   mascot.size = NSMakeSize(19, 19);
-  mode = [NSUserDefaults.standardUserDefaults integerForKey:@"mode"];
-  if (mode < 0 || mode > 3)
-    mode = 0;
+  NSDictionary *settings = preferences(NSUserDefaults.standardUserDefaults);
+  server = [settings[@"server"] boolValue];
+  hz = [settings[@"hz"] integerValue] == 60 ? 60 : 30;
+  mode = [settings[@"enabled"] boolValue] ? (server ? 2 : 1) : 0;
   item = [NSStatusBar.systemStatusBar
       statusItemWithLength:NSVariableStatusItemLength];
   item.menu = [NSMenu new];
@@ -170,7 +185,7 @@ static void changed(void) {
   }
   lidTesting = lid;
   testing = YES;
-  [NSUserDefaults.standardUserDefaults setInteger:0 forKey:@"mode"];
+  [self saveSettings];
   if (!lid)
     [NSUserDefaults.standardUserDefaults removeObjectForKey:resultKey()];
   [self check];
@@ -224,7 +239,7 @@ static void changed(void) {
     return passed(last) ? @"Test passed" : @"Check test result";
   }
   if (blocked)
-    return @"Recovery paused — select mode to retry";
+    return @"Recovery paused — retry from menu";
   if (now() < retryAt)
     return @"Waiting";
   if (!display) {
@@ -236,7 +251,7 @@ static void changed(void) {
       blocked = YES;
       return @"Display already exists";
     }
-    display = createDisplay(rate(mode));
+    display = createDisplay(hz);
     if (!display) {
       [self recover];
       return @"Creation failed";
@@ -247,7 +262,7 @@ static void changed(void) {
     return @"Starting";
   }
   unsigned i = identifier(display);
-  NSString *result = health(i, rate(mode));
+  NSString *result = health(i, hz);
   if ([result isEqual:@"Ready"]) {
     initial = NO;
     failures = 0;
@@ -283,7 +298,7 @@ static void changed(void) {
   else if ([result isEqual:@"Offline"])
     display = nil;
   else
-    setRate(display, rate(mode));
+    setRate(display, hz);
   [self recover];
   return result;
 }
@@ -312,7 +327,7 @@ static void changed(void) {
   ui.state = state;
   ui.power = power;
   ui.driver = backend();
-  ui.hz = rate(mode);
+  ui.hz = hz;
   ui.testing = testing;
   ui.warning = warn;
   ui.guarded = token != 0;
@@ -321,7 +336,7 @@ static void changed(void) {
       F(@"%@ · %@\nDisplay %u · 1920×1080 @ %u Hz (target)\nLid %@ · %@ · "
         @"Battery %@\nGuard %@ · Lease %.0f s\nUptime %.0f min · Retries "
         @"%u/3\nChecked %@",
-        modes()[mode], state, display ? identifier(display) : 0, rate(mode),
+        modes()[mode], state, display ? identifier(display) : 0, hz,
         power.lid < 0 ? @"?"
         : power.lid   ? @"closed"
                       : @"open",
@@ -388,20 +403,40 @@ static void changed(void) {
   NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
   NSDictionary *last = [prefs dictionaryForKey:resultKey()];
   BOOL canRun = passed(last) && compatible();
-  for (NSInteger i = 0; i < 4; i++) {
-    NSString *title =
-        i ? F(@"%@    %u Hz", modes()[i], rate(i)) : label(@"停止", @"Off");
-    NSMenuItem *row = [self entry:menu
-                            title:title
-                           action:i && !canRun ? NULL : @selector(selectMode:)];
-    row.tag = i;
-    row.state = i == mode;
-    row.image = [NSImage imageWithSystemSymbolName:@[
-      @"power", @"display", @"server.rack", @"leaf"
-    ][i]
-                          accessibilityDescription:nil];
-  }
+  NSMenuItem *screen =
+      [self entry:menu
+            title:label(@"仮想ディスプレイを有効化", @"Enable virtual display")
+           action:mode || canRun ? @selector(toggleDisplay:) : NULL];
+  screen.state = mode != 0;
+  NSMenuItem *guard = [self entry:menu
+                            title:label(@"サーバー運用（消灯抑制）",
+                                        @"Server (prevent display sleep)")
+                           action:@selector(toggleServer:)];
+  guard.state = server;
+  if (!mode && server)
+    [self entry:menu
+          title:label(@"画面を有効にすると適用されます",
+                      @"Applies when the display is enabled")
+         action:NULL];
+  if (blocked && mode)
+    [self entry:menu
+          title:label(@"復旧を再試行…", @"Retry recovery…")
+         action:@selector(retry:)];
   [menu addItem:NSMenuItem.separatorItem];
+  NSMenu *rates =
+      [self group:F(@"%@    %u Hz",
+                    label(@"リフレッシュレート", @"Refresh rate"), hz)
+           symbol:@"waveform"];
+  for (NSNumber *value in @[ @30, @60 ]) {
+    NSMenuItem *row =
+        [self entry:rates
+              title:value.intValue == 30
+                        ? label(@"30 Hz（推奨）", @"30 Hz (recommended)")
+                        : @"60 Hz"
+             action:@selector(selectRate:)];
+    row.tag = value.intValue;
+    row.state = row.tag == hz;
+  }
   NSString *choice = [prefs stringForKey:@"backend"] ?: @"Auto";
   NSMenu *drivers =
       [self group:F(@"%@    %@", label(@"バックエンド", @"Backend"), choice)
@@ -409,7 +444,7 @@ static void changed(void) {
   if (mode)
     [self entry:drivers
           title:label(@"切替前に蓋を開けて停止してください",
-                      @"Open lid and select Off to switch")
+                      @"Open lid and disable the display to switch")
          action:NULL];
   for (NSInteger j = 0; j < 3; j++) {
     NSString *key = @[ @"Auto", @"A", @"B" ][j];
@@ -440,7 +475,7 @@ static void changed(void) {
   if (mode)
     [self entry:checks
           title:label(@"テストは停止中に実行できます",
-                      @"Select Off before testing")
+                      @"Disable the display before testing")
          action:NULL];
   [self entry:checks
         title:label(@"30秒チェック…", @"Run 30-second check…")
@@ -494,7 +529,7 @@ static void changed(void) {
   NSString *choice = @[ @"Auto", @"A", @"B" ][sender.tag];
   chooseBackend(choice);
   [NSUserDefaults.standardUserDefaults setObject:choice forKey:@"backend"];
-  [NSUserDefaults.standardUserDefaults setInteger:0 forKey:@"mode"];
+  [self saveSettings];
   blocked = NO;
   attempts = failures = 0;
   [self check];
@@ -514,18 +549,50 @@ static void changed(void) {
   [a addButtonWithTitle:@"Continue"];
   return a.runModal == NSAlertSecondButtonReturn;
 }
-- (void)selectMode:(NSMenuItem *)sender {
+- (void)saveSettings {
+  [NSUserDefaults.standardUserDefaults setObject:@{
+    @"enabled" : @(mode != 0),
+    @"server" : @(server),
+    @"hz" : @(hz)
+  }
+                                          forKey:@"displaySettings"];
+}
+- (void)resetRecovery {
+  blocked = NO;
+  attempts = failures = 0;
+  retryAt = healthySince = 0;
+}
+- (void)retry:(id)sender {
+  if (testing || !mode || ![self confirm])
+    return;
+  [self resetRecovery];
+  [self check];
+}
+- (void)toggleDisplay:(id)sender {
   if (testing)
     return;
-  NSInteger next = sender.tag;
-  if (next && (!compatible() || !passed([NSUserDefaults.standardUserDefaults
-                                    dictionaryForKey:resultKey()])))
+  if (mode) {
+    if (![self confirm])
+      return;
+    mode = 0;
+    renewGuard(&token, NO, 60);
+    display = nil;
+  } else {
+    if (!compatible() || !passed([NSUserDefaults.standardUserDefaults
+                             dictionaryForKey:resultKey()]))
+      return;
+    mode = server ? 2 : 1;
+  }
+  [self resetRecovery];
+  [self saveSettings];
+  [self check];
+}
+- (void)toggleServer:(id)sender {
+  if (testing)
     return;
-  BOOL change = rate(next) != rate(mode);
-  if ((!next || change || blocked || (mode >= 2 && next < 2)) &&
-      ![self confirm])
+  if (server && mode && ![self confirm])
     return;
-  if (next >= 2 && mode < 2) {
+  if (!server) {
     NSAlert *a = [NSAlert new];
     a.messageText = @"Keep the display awake while unattended?";
     a.informativeText =
@@ -537,22 +604,36 @@ static void changed(void) {
     if (a.runModal != NSAlertSecondButtonReturn)
       return;
   }
-  mode = next;
-  blocked = NO;
-  attempts = failures = 0;
-  retryAt = 0;
-  [NSUserDefaults.standardUserDefaults setInteger:mode forKey:@"mode"];
-  healthySince = 0;
-  if (!mode) {
-    renewGuard(&token, NO, 60);
-    display = nil;
-  } else if (change && display) {
+  server = !server;
+  if (mode)
+    mode = server ? 2 : 1;
+  [self saveSettings];
+  [self check];
+}
+- (void)selectRate:(NSMenuItem *)sender {
+  NSInteger requested = sender.tag;
+  if (testing || (requested != 30 && requested != 60) || requested == hz)
+    return;
+  if (display && ![self confirm])
+    return;
+  if (display) {
     @try {
-      setRate(display, rate(mode));
+      if (!setRate(display, (unsigned)requested)) {
+        NSAlert *a = [NSAlert new];
+        a.messageText = label(@"周波数を変更できませんでした",
+                              @"Refresh rate change failed");
+        [a runModal];
+        return;
+      }
     } @catch (NSException *e) {
       blocked = YES;
+      [self check];
+      return;
     }
   }
+  hz = (unsigned)requested;
+  [self resetRecovery];
+  [self saveSettings];
   [self check];
 }
 - (void)login:(id)sender {

@@ -19,14 +19,28 @@ int main(void) {
     [controller setValue:stub forKey:@"item"];
     PokoStatus *ui = [PokoStatus new];
     [controller setValue:ui forKey:@"ui"];
-    ui.mode = 3;
-    ui.modeName = @"Eco Server";
+    ui.mode = 2;
+    ui.modeName = @"Server";
     ui.driver = @"B";
     ui.hz = 30;
     ui.state = @"Ready";
     ui.power = (Power){1, 1, 80};
     ui.guarded = YES;
-    [controller setValue:@3 forKey:@"mode"];
+    [controller setValue:@2 forKey:@"mode"];
+    [controller setValue:@YES forKey:@"server"];
+    [controller setValue:@30 forKey:@"hz"];
+    NSString *suite = NSUUID.UUID.UUIDString;
+    NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:suite];
+    assert([preferences(prefs)[@"hz"] intValue] == 30 &&
+           ![preferences(prefs)[@"enabled"] boolValue]);
+    for (int old = 0; old <= 3; old++) {
+      [prefs setInteger:old forKey:@"mode"];
+      NSDictionary *s = preferences(prefs);
+      assert([s[@"enabled"] boolValue] == (old > 0));
+      assert([s[@"server"] boolValue] == (old >= 2));
+      assert([s[@"hz"] intValue] == (old == 1 || old == 2 ? 60 : 30));
+    }
+    [prefs removePersistentDomainForName:suite];
     NSButton *button = [NSButton new];
     [ui paint:(NSStatusBarButton *)button mascot:nil compact:NO];
     assert([button.title containsString:@"B 30Hz"] && button.image);
@@ -35,22 +49,37 @@ int main(void) {
     [controller menuNeedsUpdate:menu];
     [menu update];
     assert(menu.itemArray.firstObject.view);
-    assert([menu itemAtIndex:2].action == @selector(selectMode:));
-    assert([menu itemAtIndex:5].state == NSControlStateValueOn);
-    NSMenu *drivers = [menu itemAtIndex:7].submenu;
+    assert([menu itemAtIndex:2].action == @selector(toggleDisplay:));
+    assert([menu itemAtIndex:2].state && [menu itemAtIndex:3].state);
+    assert([menu itemAtIndex:3].action == @selector(toggleServer:));
+    NSMenu *rates = [menu itemAtIndex:5].submenu;
+    assert([rates itemAtIndex:0].state && ![rates itemAtIndex:1].state);
+    assert([rates itemAtIndex:1].tag == 60 && [rates itemAtIndex:0].tag == 30);
+    NSMenu *drivers = [menu itemAtIndex:6].submenu;
     assert(drivers && drivers.numberOfItems == 4);
     for (NSMenuItem *row in drivers.itemArray)
       assert(!row.action);
-    assert([menu itemAtIndex:9].submenu.itemArray.firstObject.action ==
+    assert([menu itemAtIndex:8].submenu.itemArray.firstObject.action ==
            @selector(compact:));
+    for (int flag = 0; flag <= 1; flag++)
+      for (int hz = 30; hz <= 60; hz += 30) {
+        [controller setValue:@(flag + 1) forKey:@"mode"];
+        [controller setValue:@(flag) forKey:@"server"];
+        [controller setValue:@(hz) forKey:@"hz"];
+        [controller menuNeedsUpdate:menu];
+        assert([menu itemAtIndex:3].state == flag);
+        NSMenuItem *rateItem = [[menu itemAtIndex:5].submenu itemWithTag:hz];
+        assert(rateItem.state && rateItem.action == @selector(selectRate:));
+      }
+    [controller setValue:@NO forKey:@"server"];
     [controller setValue:@0 forKey:@"mode"];
     [controller menuNeedsUpdate:menu];
-    assert([menu itemAtIndex:7].submenu.itemArray.firstObject.action ==
+    assert([menu itemAtIndex:6].submenu.itemArray.firstObject.action ==
            @selector(switchBackend:));
     for (int i = 0; i < 4; i++) {
       ui.testing = i == 0;
       ui.warning = i == 1;
-      ui.mode = i == 2 ? 0 : 3;
+      ui.mode = i == 2 ? 0 : 2;
       [ui paint:(NSStatusBarButton *)button mascot:nil compact:NO];
       assert(button.image && button.title.length > 0);
       if (i != 3)
