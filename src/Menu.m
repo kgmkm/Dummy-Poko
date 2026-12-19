@@ -1,4 +1,4 @@
-#import "Poko.h"
+#import "StatusUI.h"
 #import <ServiceManagement/ServiceManagement.h>
 #import <os/log.h>
 #define F(...) [NSString stringWithFormat:__VA_ARGS__]
@@ -20,6 +20,7 @@ static Menu *app;
   NSTextField *heading, *details;
   NSButton *menuButton, *lidButton;
   NSStatusItem *item;
+  PokoStatus *ui;
   id display;
   NSInteger mode;
   unsigned attempts, failures;
@@ -54,6 +55,7 @@ static void changed(void) {
 }
 - (void)applicationDidFinishLaunching:(NSNotification *)note {
   started = now();
+  ui = [PokoStatus new];
   mascot = [[NSImage alloc]
       initWithContentsOfURL:[NSBundle.mainBundle URLForResource:@"menu"
                                                   withExtension:@"svg"]];
@@ -305,18 +307,16 @@ static void changed(void) {
       mode &&
       (!ready || (need && !token) ||
        (mode >= 2 && (power.lid < 0 || power.ac < 0 || power.battery < 0)));
-  NSString *symbol = warn    ? @"exclamationmark.triangle"
-                     : token ? @"bolt.fill"
-                     : mode  ? @"display"
-                             : @"power";
-  item.button.image = [NSImage imageWithSystemSymbolName:symbol
-                                accessibilityDescription:state];
-  if (mode && mascot && !warn)
-    item.button.image = mascot;
-  item.button.title = @"";
-  if (mascot && !warn && !token)
-    item.button.image = mascot;
-  item.button.appearsDisabled = !mode;
+  ui.mode = mode;
+  ui.modeName = modes()[mode];
+  ui.state = state;
+  ui.power = power;
+  ui.driver = backend();
+  ui.hz = rate(mode);
+  ui.testing = testing;
+  ui.warning = warn;
+  ui.guarded = token != 0;
+  [self updateButton];
   report =
       F(@"%@ · %@\nDisplay %u · 1920×1080 @ %u Hz (target)\nLid %@ · %@ · "
         @"Battery %@\nGuard %@ · Lease %.0f s\nUptime %.0f min · Retries "
@@ -348,72 +348,137 @@ static void changed(void) {
   };
   [snapshot writeToFile:path() atomically:YES];
 }
-- (NSMenuItem *)add:(NSString *)title action:(SEL)selector {
-  NSMenuItem *entry = [item.menu addItemWithTitle:title
-                                           action:selector
-                                    keyEquivalent:@""];
+- (NSMenuItem *)entry:(NSMenu *)menu
+                title:(NSString *)title
+               action:(SEL)action {
+  NSMenuItem *entry = [menu addItemWithTitle:title
+                                      action:action
+                               keyEquivalent:@""];
   entry.target = self;
   return entry;
 }
+- (NSMenu *)group:(NSString *)title symbol:(NSString *)symbol {
+  NSMenuItem *row = [self entry:item.menu title:title action:NULL];
+  row.image = [NSImage imageWithSystemSymbolName:symbol
+                        accessibilityDescription:nil];
+  row.submenu = [[NSMenu alloc] initWithTitle:title];
+  return row.submenu;
+}
+- (void)compact:(id)sender {
+  NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
+  [prefs setBool:![prefs boolForKey:@"compact"] forKey:@"compact"];
+  [self updateButton];
+}
+- (void)updateButton {
+  [ui paint:item.button
+       mascot:mascot
+      compact:[NSUserDefaults.standardUserDefaults boolForKey:@"compact"]];
+}
 - (void)menuNeedsUpdate:(NSMenu *)menu {
   [menu removeAllItems];
-  [self add:@"Open Dummy-Poko…" action:@selector(showControls:)];
-  for (NSString *line in [report componentsSeparatedByString:@"\n"])
-    [self add:line action:NULL];
+  NSMenuItem *header = [self entry:menu title:@"Dummy-Poko" action:NULL];
+  header.view = ui.header;
   [menu addItem:NSMenuItem.separatorItem];
-  if (testing)
+  if (testing) {
+    [self entry:menu
+          title:label(@"操作画面を開く…", @"Open controls…")
+         action:@selector(showControls:)];
     return;
-  NSDictionary *last =
-      [NSUserDefaults.standardUserDefaults dictionaryForKey:resultKey()];
-  [self add:last[@"result"] ?: @"Not tested" action:NULL];
-  [self add:last[@"layout"] ?: @"" action:NULL];
-  if (!mode)
-    [self add:@"Run 30-second check…" action:@selector(testHardware:)];
-  if (last[@"lid"])
-    [self add:last[@"lid"] action:NULL];
-  if (!mode && passed(last))
-    [self add:@"Test with lid closed…" action:@selector(testHardware:)].tag =
-        20;
-  [self add:@"Copy Compatibility Report" action:@selector(copyTest:)];
-  [menu addItem:NSMenuItem.separatorItem];
-  NSString *choice =
-      [NSUserDefaults.standardUserDefaults stringForKey:@"backend"] ?: @"Auto";
-  if (mode)
-    [self add:@"Select Off to switch backend" action:NULL];
-  else {
-    NSArray *choices = @[ @"Auto", @"A", @"B" ];
-    for (NSInteger j = 0; j < 3; j++) {
-      BOOL available = j == 0 || (j == 1 ? compatibleA() : compatibleB());
-      NSString *title = @[
-        @"Auto (A first)", @"Backend A · CoreGraphics",
-        @"Backend B · CoreDisplay (experimental)"
-      ][j];
-      NSMenuItem *entry = [self
-             add:available ? title
-                           : [title stringByAppendingString:@" — unavailable"]
-          action:available ? @selector(switchBackend:) : NULL];
-      entry.tag = j;
-      entry.state = [choice isEqual:choices[j]];
-    }
   }
-  [menu addItem:NSMenuItem.separatorItem];
-  for (NSInteger i = 0; i < (passed(last) ? 4 : 1); i++) {
-    NSMenuItem *row =
-        [self add:i ? F(@"%@  ·  %u Hz", modes()[i], rate(i)) : @"Off"
-            action:@selector(selectMode:)];
+  NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
+  NSDictionary *last = [prefs dictionaryForKey:resultKey()];
+  BOOL canRun = passed(last) && compatible();
+  for (NSInteger i = 0; i < 4; i++) {
+    NSString *title =
+        i ? F(@"%@    %u Hz", modes()[i], rate(i)) : label(@"停止", @"Off");
+    NSMenuItem *row = [self entry:menu
+                            title:title
+                           action:i && !canRun ? NULL : @selector(selectMode:)];
     row.tag = i;
     row.state = i == mode;
+    row.image = [NSImage imageWithSystemSymbolName:@[
+      @"power", @"display", @"server.rack", @"leaf"
+    ][i]
+                          accessibilityDescription:nil];
   }
   [menu addItem:NSMenuItem.separatorItem];
+  NSString *choice = [prefs stringForKey:@"backend"] ?: @"Auto";
+  NSMenu *drivers =
+      [self group:F(@"%@    %@", label(@"バックエンド", @"Backend"), choice)
+           symbol:@"cpu"];
+  if (mode)
+    [self entry:drivers
+          title:label(@"切替前に蓋を開けて停止してください",
+                      @"Open lid and select Off to switch")
+         action:NULL];
+  for (NSInteger j = 0; j < 3; j++) {
+    NSString *key = @[ @"Auto", @"A", @"B" ][j];
+    NSString *title = @[
+      @"Auto   ·   A → B", @"A   ·   CoreGraphics",
+      label(@"B   ·   CoreDisplay（実験版）",
+            @"B   ·   CoreDisplay (experimental)")
+    ][j];
+    BOOL available = j == 0 || (j == 1 ? compatibleA() : compatibleB());
+    NSMenuItem *entry =
+        [self entry:drivers
+              title:available
+                        ? title
+                        : F(@"%@ — %@", title, label(@"非対応", @"Unavailable"))
+             action:!mode && available ? @selector(switchBackend:) : NULL];
+    entry.tag = j;
+    entry.state = [choice isEqual:key];
+  }
+  NSMenu *checks = [self group:label(@"テストと診断", @"Tests & Diagnostics")
+                        symbol:@"stethoscope"];
+  [self entry:checks
+        title:last[@"result"] ?: label(@"未テスト", @"Not tested")
+       action:NULL];
+  if (last[@"layout"])
+    [self entry:checks title:F(@"Layout · %@", last[@"layout"]) action:NULL];
+  if (last[@"lid"])
+    [self entry:checks title:last[@"lid"] action:NULL];
+  if (mode)
+    [self entry:checks
+          title:label(@"テストは停止中に実行できます",
+                      @"Select Off before testing")
+         action:NULL];
+  [self entry:checks
+        title:label(@"30秒チェック…", @"Run 30-second check…")
+       action:mode ? NULL : @selector(testHardware:)];
+  [self entry:checks
+        title:label(@"閉蓋テスト…", @"Test with lid closed…")
+       action:!mode && canRun ? @selector(testHardware:) : NULL]
+      .tag = 20;
+  [checks addItem:NSMenuItem.separatorItem];
+  [self entry:checks
+        title:label(@"互換性レポートをコピー", @"Copy compatibility report")
+       action:@selector(copyTest:)];
+  [self entry:checks
+        title:label(@"診断情報をコピー", @"Copy diagnostics")
+       action:@selector(copyInfo:)];
+  NSMenu *options = [self group:label(@"設定", @"Settings")
+                         symbol:@"gearshape"];
+  [self entry:options
+        title:label(@"アイコンのみ表示", @"Show icon only")
+       action:@selector(compact:)]
+      .state = [prefs boolForKey:@"compact"];
   SMAppServiceStatus status = SMAppService.mainAppService.status;
-  [self add:status == SMAppServiceStatusRequiresApproval
-                ? @"Approve in Login Items…"
-                : @"Start at Login"
-      action:@selector(login:)]
+  [self entry:options
+        title:status == SMAppServiceStatusRequiresApproval
+                  ? label(@"ログイン項目で許可…", @"Approve in Login Items…")
+                  : label(@"ログイン時に起動", @"Start at Login")
+       action:@selector(login:)]
       .state = status == SMAppServiceStatusEnabled;
-  [self add:@"Copy Diagnostics" action:@selector(copyInfo:)];
-  [self add:@"About Dummy-Poko" action:@selector(about:)];
-  [self add:@"Quit Dummy-Poko" action:@selector(quit:)];
+  [self entry:options
+        title:label(@"Dummy-Pokoについて", @"About Dummy-Poko")
+       action:@selector(about:)];
+  [menu addItem:NSMenuItem.separatorItem];
+  [self entry:menu
+        title:label(@"操作画面を開く…", @"Open controls…")
+       action:@selector(showControls:)];
+  [self entry:menu
+        title:label(@"Dummy-Pokoを終了", @"Quit Dummy-Poko")
+       action:@selector(quit:)];
 }
 - (void)switchBackend:(NSMenuItem *)sender {
   if (testing || mode || display)

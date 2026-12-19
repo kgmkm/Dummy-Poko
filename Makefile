@@ -8,7 +8,7 @@ build:
 	cp Info.plist $(APP)/Contents/
 	mkdir -p $(APP)/Contents/Resources
 	cp assets/menu.svg $(APP)/Contents/Resources/
-	clang $(FLAGS) $(CORE) src/Menu.m src/Probe.m -o $(APP)/Contents/MacOS/Dummy-Poko
+	clang $(FLAGS) $(CORE) src/StatusUI.m src/Menu.m src/Probe.m -o $(APP)/Contents/MacOS/Dummy-Poko
 	codesign --force --sign - $(APP)
 	codesign --verify --strict $(APP)
 install: build
@@ -32,3 +32,9 @@ research:
 	mkdir -p build
 	clang $(FLAGS) -Isrc -DONLY_A $(BASE) src/VirtualDisplay.m src/Probe.m research/Check.m -o build/probe-A
 	clang $(FLAGS) -Isrc -DONLY_B $(BASE) src/Probe.m src/CoreDisplayBackend.m research/Check.m -o build/probe-B
+
+.PHONY: test-menu
+test-menu:
+	mkdir -p build
+	clang $(FLAGS) -Isrc $(CORE) src/StatusUI.m src/Probe.m tests/menu.m -o build/check-menu
+	build/check-menu

@@ -67,7 +67,7 @@ uninstall)
   [[ $(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist") == local.dummy-poko.Menu ]] || exit 1
   "$bin" unregister
   find "$app" -depth -delete
-  for key in compatibility compatibility.A compatibility.B compatibility.Unavailable backend; do
+  for key in compatibility compatibility.A compatibility.B compatibility.Unavailable backend compact; do
     defaults delete local.dummy-poko.Menu "$key" 2>/dev/null || true
   done
   defaults delete local.dummy-poko.Menu mode 2>/dev/null || true ;;
