@@ -21,6 +21,8 @@ Run a MacBook with the lid closed without an HDMI dummy plug. Dummy-Poko creates
 
 The guard requires a healthy display, a closed lid, AC and at least 20% battery. A 60-second lease expires if the app stalls. The app checks notifications and rechecks every 20 seconds.
 
+When AC returns within 30 seconds of a detected power loss in closed-lid Server mode, the app monitors recovery and may request display wake once by reporting local activity. This can delay automatic locking. A working 30 or 60 Hz display keeps its guard even if macOS restores the other refresh rate. Closed-lid sleep can still interrupt access. Open the lid before changing cables when remote availability matters.
+
 ## Requirements and testing
 
 Requires macOS 13 or later and Xcode Command Line Tools. Development machine: M1 Max MacBook Pro, macOS 26.6.2. Only the earlier version was tested with Windows and iPad over RustDesk and Tailscale. Other macOS versions are unverified.

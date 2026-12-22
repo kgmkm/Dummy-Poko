@@ -11,6 +11,30 @@ int main(int argc, char **argv) {
               assert(eligible(p, s, h) ==
                      (lid == 1 && ac == 1 && b >= 20 && s && h));
             }
+    Power ac = {1, 1, 94}, battery = {1, 0, 94};
+    CableRecovery cable = {0};
+    assert(cableStep(&cable, ac, YES, YES, 0) == CableIdle);
+    assert(cableStep(&cable, battery, YES, NO, 1) == CableIdle);
+    assert(cableStep(&cable, ac, YES, NO, 4) == CableWatch);
+    assert(cableStep(&cable, ac, YES, YES, 5) == CableWatch);
+    assert(cableStep(&cable, ac, YES, YES, 6) == CableWake);
+    assert(cableStep(&cable, ac, YES, YES, 7) == CableIdle);
+    for (int test = 0; test < 7; test++) {
+      cableStep(&cable, ac, YES, YES, 10);
+      cableStep(&cable, battery, YES, NO, 11);
+      Power restored = ac;
+      if (test == 0)
+        restored.lid = 0;
+      if (test == 1)
+        restored.ac = -1;
+      if (test == 2)
+        restored.battery = 19;
+      double t = test == 3 ? 45 : 14;
+      cableStep(&cable, restored, test != 4, YES, t);
+      assert(cableStep(&cable, ac, YES, test != 5, t + (test == 6 ? 10 : 3)) !=
+             CableWake);
+      assert(cableStep(&cable, ac, YES, YES, t + 12) == CableIdle);
+    }
     assert([resolveBackend(@"Auto", YES, YES) isEqual:@"A"]);
     assert([resolveBackend(@"Auto", NO, YES) isEqual:@"B"]);
     assert([resolveBackend(@"Auto", NO, NO) isEqual:@"Unavailable"]);

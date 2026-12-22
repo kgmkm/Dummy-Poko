@@ -104,3 +104,40 @@ int guardHeld(NSNumber *pid) {
   }
   return held;
 }
+
+CableAction cableStep(CableRecovery *r, Power p, BOOL serving, BOOL usable,
+                      double t) {
+  enum { idle, armed, unplugged, settling };
+  if (!serving || p.lid != 1 || p.battery < 20 || p.ac < 0) {
+    *r = (CableRecovery){0};
+    return CableIdle;
+  }
+  if (!p.ac) {
+    if (r->phase == armed || r->phase == settling) {
+      r->phase = unplugged;
+      r->lost = t;
+    }
+    return CableIdle;
+  }
+  if (r->phase == unplugged) {
+    if (t >= r->lost && t - r->lost <= 30) {
+      r->phase = settling;
+      r->restored = t;
+      return CableWatch;
+    }
+    r->phase = idle;
+  }
+  if (r->phase == settling) {
+    double elapsed = t - r->restored;
+    if (elapsed >= 0 && elapsed <= 8) {
+      if (elapsed < 2 || !usable)
+        return CableWatch;
+      r->phase = armed;
+      return CableWake;
+    }
+    r->phase = idle;
+  }
+  if (usable)
+    r->phase = armed;
+  return CableIdle;
+}

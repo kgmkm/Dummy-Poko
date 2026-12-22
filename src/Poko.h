@@ -32,3 +32,12 @@ NSString *resolveBackend(NSString *choice, BOOL hasA, BOOL hasB);
 void chooseBackend(NSString *choice);
 NSString *backend(void);
 NSString *resultKey(void);
+
+// Only a witnessed short power interruption can arm a single wake request.
+typedef struct {
+  int phase;
+  double lost, restored;
+} CableRecovery;
+typedef enum { CableIdle, CableWatch, CableWake } CableAction;
+CableAction cableStep(CableRecovery *r, Power p, BOOL serving, BOOL usable,
+                      double t);

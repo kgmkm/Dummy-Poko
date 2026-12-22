@@ -45,6 +45,10 @@ static Menu *app;
   double healthySince;
   NSImage *mascot;
   Power power;
+  CableRecovery cable;
+  IOPMAssertionID activity;
+  double settleUntil, watchUntil;
+  BOOL rateAttempted, fallback;
 }
 - (void)schedule:(double)delay {
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, delay * NSEC_PER_SEC),
@@ -263,6 +267,19 @@ static void changed(void) {
   }
   unsigned i = identifier(display);
   NSString *result = health(i, hz);
+  // WindowServer can restore 60 Hz after sleep. A healthy alternate
+  // rate should not exhaust display recreation attempts or drop the lease.
+  if (![result isEqual:@"Ready"] &&
+      [health(i, hz == 30 ? 60 : 30) isEqual:@"Ready"]) {
+    if (!rateAttempted && now() >= settleUntil) {
+      rateAttempted = YES;
+      setRate(display, hz);
+      [self schedule:1];
+    }
+    fallback = YES;
+    failures = 0;
+    return hz == 30 ? @"Running at 60 Hz" : @"Running at 30 Hz";
+  }
   if ([result isEqual:@"Ready"]) {
     initial = NO;
     failures = 0;
@@ -281,7 +298,8 @@ static void changed(void) {
     return @"Extending";
   }
   initial = NO;
-  if ([result isEqual:@"Asleep"])
+  if ([result isEqual:@"Asleep"] || now() < settleUntil ||
+      (power.lid == 1 && power.ac != 1))
     return result;
   if (++failures < 2) {
     retryAt = now() + 1;
@@ -304,14 +322,42 @@ static void changed(void) {
 }
 - (void)check {
   @try {
+    fallback = NO;
+    Power previous = power;
     power = readPower();
+    if (mode && display &&
+        (previous.lid != power.lid || previous.ac != power.ac)) {
+      rateAttempted = NO;
+      settleUntil = now() + 4;
+      failures = 0;
+      [self schedule:4.1];
+    }
     state = [self inspect];
   } @catch (NSException *e) {
     blocked = YES;
     state = e.name;
     os_log_error(OS_LOG_DEFAULT, "Display exception: %{public}@", e.name);
   }
-  BOOL ready = [state isEqual:@"Ready"];
+  BOOL ready = [state isEqual:@"Ready"] || fallback;
+  CableAction action =
+      cableStep(&cable, power, mode >= 2 && display && !blocked && !testing,
+                ready, now());
+  if (activity && (!eligible(power, mode >= 2, ready) || now() >= watchUntil)) {
+    IOPMAssertionRelease(activity);
+    activity = 0;
+  }
+  if (action == CableWatch && now() >= watchUntil) {
+    watchUntil = now() + 30;
+    for (int delay = 1; delay <= 30; delay++)
+      [self schedule:delay];
+    os_log(OS_LOG_DEFAULT,
+           "AC restored with lid closed; checking for 30 seconds");
+  }
+  if (action == CableWake) {
+    IOReturn err = IOPMAssertionDeclareUserActivity(
+        CFSTR("Dummy-Poko AC restored"), kIOPMUserActiveLocal, &activity);
+    os_log(OS_LOG_DEFAULT, "AC restore wake request result %x", err);
+  }
   BOOL need = eligible(power, mode >= 2, ready);
   if (!need || !token || now() - lastLease >= 15 || now() < lastLease ||
       guardHeld(@(getpid())) == 0) {
@@ -327,7 +373,7 @@ static void changed(void) {
   ui.state = state;
   ui.power = power;
   ui.driver = backend();
-  ui.hz = hz;
+  ui.hz = fallback ? (hz == 30 ? 60 : 30) : hz;
   ui.testing = testing;
   ui.warning = warn;
   ui.guarded = token != 0;
@@ -558,6 +604,8 @@ static void changed(void) {
                                           forKey:@"displaySettings"];
 }
 - (void)resetRecovery {
+  rateAttempted = NO;
+  cable = (CableRecovery){0};
   blocked = NO;
   attempts = failures = 0;
   retryAt = healthySince = 0;
