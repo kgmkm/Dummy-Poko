@@ -48,7 +48,7 @@ static Menu *app;
   CableRecovery cable;
   IOPMAssertionID activity;
   double settleUntil, watchUntil;
-  BOOL rateAttempted, fallback;
+  BOOL rateAttempted, fallback, repairsPaused;
 }
 - (void)schedule:(double)delay {
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, delay * NSEC_PER_SEC),
@@ -267,29 +267,33 @@ static void changed(void) {
   }
   unsigned i = identifier(display);
   NSString *result = health(i, hz);
-  // WindowServer can restore 60 Hz after sleep. A healthy alternate
-  // rate should not exhaust display recreation attempts or drop the lease.
-  if (![result isEqual:@"Ready"] &&
-      [health(i, hz == 30 ? 60 : 30) isEqual:@"Ready"]) {
-    if (!rateAttempted && now() >= settleUntil) {
-      rateAttempted = YES;
-      setRate(display, hz);
-      [self schedule:1];
-    }
-    fallback = YES;
-    failures = 0;
-    return hz == 30 ? @"Running at 60 Hz" : @"Running at 30 Hz";
-  }
-  if ([result isEqual:@"Ready"]) {
+  BOOL alternate = ![result isEqual:@"Ready"] &&
+                   [health(i, hz == 30 ? 60 : 30) isEqual:@"Ready"];
+  // Exhaustion stops mutations, never read-only checks on our live display.
+  if ([result isEqual:@"Ready"] || alternate) {
     initial = NO;
     failures = 0;
+    if (repairsPaused)
+      os_log(OS_LOG_DEFAULT, "Display %u usable again after retry limit", i);
+    repairsPaused = NO;
     if (!healthySince)
       healthySince = now();
     if (now() - healthySince > 60)
       attempts = 0;
+    if (alternate) {
+      if (!rateAttempted && attempts < 3 && now() >= settleUntil) {
+        rateAttempted = YES;
+        setRate(display, hz);
+        [self schedule:1];
+      }
+      fallback = YES;
+      return hz == 30 ? @"Running at 60 Hz" : @"Running at 30 Hz";
+    }
     return result;
   }
   healthySince = 0;
+  if (repairsPaused)
+    return F(@"Recovery paused · %@", result);
   if (initial && [result isEqual:@"Mirrored"]) {
     separate(i);
     initial = NO;
@@ -308,8 +312,10 @@ static void changed(void) {
   }
   failures = 0;
   if (attempts >= 3) {
-    blocked = YES;
-    return result;
+    repairsPaused = YES;
+    os_log_error(OS_LOG_DEFAULT, "Display %u repairs paused: %{public}@", i,
+                 result);
+    return F(@"Recovery paused · %@", result);
   }
   if ([result isEqual:@"Mirrored"])
     separate(i);
@@ -317,6 +323,8 @@ static void changed(void) {
     display = nil;
   else
     setRate(display, hz);
+  os_log(OS_LOG_DEFAULT, "Display %u repair %u/3: %{public}@", i, attempts + 1,
+         result);
   [self recover];
   return result;
 }
@@ -464,7 +472,7 @@ static void changed(void) {
           title:label(@"画面を有効にすると適用されます",
                       @"Applies when the display is enabled")
          action:NULL];
-  if (blocked && mode)
+  if ((blocked || repairsPaused) && mode)
     [self entry:menu
           title:label(@"復旧を再試行…", @"Retry recovery…")
          action:@selector(retry:)];
@@ -576,7 +584,7 @@ static void changed(void) {
   chooseBackend(choice);
   [NSUserDefaults.standardUserDefaults setObject:choice forKey:@"backend"];
   [self saveSettings];
-  blocked = NO;
+  repairsPaused = blocked = NO;
   attempts = failures = 0;
   [self check];
   if (compatible() && !passed([NSUserDefaults.standardUserDefaults
@@ -606,7 +614,7 @@ static void changed(void) {
 - (void)resetRecovery {
   rateAttempted = NO;
   cable = (CableRecovery){0};
-  blocked = NO;
+  repairsPaused = blocked = NO;
   attempts = failures = 0;
   retryAt = healthySince = 0;
 }

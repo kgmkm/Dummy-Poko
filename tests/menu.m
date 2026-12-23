@@ -1,8 +1,17 @@
 // Exercise menu construction without registering a second status item or
 // starting the application's display/power controllers.
+#import "Poko.h"
+static unsigned simulatedRate;
+static NSString *fakeHealth(unsigned i, unsigned rate) {
+  return simulatedRate == rate ? @"Ready" : @"Mirrored";
+}
+#define health fakeHealth
+#define identifier(d) 33u
 #define main pokoApplicationMain
 #import "../src/Menu.m"
 #undef main
+#undef health
+#undef identifier
 #include <assert.h>
 @interface TestItem : NSObject
 @property(strong) NSMenu *menu;
@@ -13,6 +22,27 @@
 int main(void) {
   @autoreleasepool {
     [NSApplication sharedApplication];
+    for (unsigned rate = 30; rate <= 60; rate += 30) {
+      Menu *m = [Menu new];
+      [m setValue:@2 forKey:@"mode"];
+      [m setValue:@30 forKey:@"hz"];
+      [m setValue:@3 forKey:@"attempts"];
+      [m setValue:@1 forKey:@"failures"];
+      [m setValue:[NSObject new] forKey:@"display"];
+      simulatedRate = 0;
+      assert([[m inspect] containsString:@"paused"]);
+      assert([[m inspect] containsString:@"paused"]);
+      simulatedRate = rate;
+      assert([[m inspect] isEqual:rate == 30 ? @"Ready" : @"Running at 60 Hz"]);
+      assert(![[m valueForKey:@"repairsPaused"] boolValue]);
+      assert([[m valueForKey:@"attempts"] intValue] == 3);
+      [m setValue:@(now() - 61) forKey:@"healthySince"];
+      [m setValue:@YES forKey:@"rateAttempted"];
+      [m inspect];
+      assert([[m valueForKey:@"attempts"] intValue] == 0);
+      [m setValue:@YES forKey:@"blocked"];
+      assert([[m inspect] containsString:@"paused"]);
+    }
     Menu *controller = [Menu new];
     TestItem *stub = [TestItem new];
     NSMenu *menu = stub.menu = [NSMenu new];
