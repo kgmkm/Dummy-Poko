@@ -490,7 +490,7 @@ static void changed(void) {
             @"Allows display sleep, even with the virtual display disabled.");
   NSMenuItem *sleepSettings =
       [self entry:menu
-            title:label(@"内蔵ディスプレイ消灯…", @"Display sleep settings…")
+            title:label(@"内蔵ディスプレイ消灯設定を開く", @"Display sleep settings…")
            action:@selector(openSleepSettings:)];
   sleepSettings.toolTip =
       label(@"システム設定の「ロック画面」で消灯までの時間を設定します。",
