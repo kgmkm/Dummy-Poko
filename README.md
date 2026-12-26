@@ -43,20 +43,22 @@ For **MacBook Air and MacBook Pro with Apple silicon**. **Intel-based MacBooks a
 
 ## Installation
 
-Open the lid and extract the ZIP. Give a local agent the project folder and this prompt.
+Open the lid and use the built-in display as the main screen. Copy this request into an AI agent that can run commands on this Mac.
 
-> Stop on Intel Macs. Inspect Makefile and service.sh. Check macOS, a graphical session, make and clang. Stop if an older version is running or installed. Run make test and make install as the current user, then make status. Leave the display disabled. Report errors and stop without changing security or power settings.
+> Install Dummy-Poko on this Mac from https://github.com/kgmkm/Dummy-Poko. Stop on Intel Macs or if Dummy-Poko is installed or running. Check for a logged-in macOS desktop session, Git, make and clang. Clone the repository into a new directory. Review the README, Makefile and service.sh. Stop if this version lacks the initial 30-second check or `make report`. As the current user, run `make test`, `make install`, `make status` and `make report` in order. Leave the virtual display disabled and show me the initial check results. Keep security and power settings unchanged. Stop and report any errors.
 
-The app installs in ~/Applications. For manual installation run the commands below.
+The app installs in `~/Applications`. To install manually, run these commands in Terminal.
 
 ~~~sh
+git clone https://github.com/kgmkm/Dummy-Poko.git
+cd Dummy-Poko
 make test
 make install
 make status
 make report
 ~~~
 
-After installation run `make report` locally. On first launch the app briefly adds a display, checks 60 and 30 Hz and the power assertion, then exits the test in about 30 seconds or less. Keep the lid open and use the internal main display. Windows may move. PASS requires matching screen layouts. On SKIP or failure, keep the display disabled and use **Run 30-second check** to retry. A timeout cannot recover a frozen OS.
+On first launch the app briefly adds a display, checks 60 and 30 Hz and the power assertion, then exits the test in about 30 seconds or less. Keep the lid open and use the internal main display. Windows may move. PASS requires matching screen layouts. On SKIP or failure, keep the display disabled and use **Run 30-second check** to retry. A timeout cannot recover a frozen OS.
 
 **Optional physical test.** With the display disabled, choose **Test with lid closed** on AC with at least 20% battery. Close within 15 seconds of Ping. Open at Glass or after 30 seconds even if silent. If no Ping, leave open. A pass checks 17 seconds at 60 Hz, not remote access.
 

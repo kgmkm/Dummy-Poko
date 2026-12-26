@@ -43,20 +43,22 @@
 
 ## 安装
 
-打开上盖并解压 ZIP。将目录和以下指令交给本机 AI 助手。
+打开 MacBook 上盖，将内置屏幕设为主屏。把下面的请求直接发送给能在这台 Mac 上执行命令的 AI 助手。
 
-> 如果是 Intel Mac，请停止安装。请检查 Makefile 和 service.sh，确认已登录 macOS 桌面，且 make 和 clang 可用。如果旧版已安装或正在运行，请停止。以普通用户身份依次执行 make test、make install 和 make status，保持虚拟屏幕关闭并报告结果。不要修改安全或电源设置，出错时停止。
+> 请从 https://github.com/kgmkm/Dummy-Poko 获取 Dummy-Poko 并安装到这台 Mac 上。如果是 Intel Mac，或已安装或正在运行 Dummy-Poko，请停止。确认已登录 macOS 桌面，且 Git、make 和 clang 可用。将仓库克隆到新目录，检查 README、Makefile 和 service.sh。如果该版本不支持首次启动时的 30 秒检查或 `make report`，请停止。以普通用户身份依次运行 `make test`、`make install`、`make status` 和 `make report`。保持虚拟屏幕关闭，并向我展示首次检查结果。不要修改安全或电源设置，出错时请停止并报告。
 
-安装位置为 ~/Applications。手动安装请运行以下命令。
+应用安装在 `~/Applications`。如需手动安装，请在终端中执行以下命令。
 
 ~~~sh
+git clone https://github.com/kgmkm/Dummy-Poko.git
+cd Dummy-Poko
 make test
 make install
 make status
 make report
 ~~~
 
-安装后，请 AI 助手运行 `make report` 并显示结果。首次启动时请保持开盖并将内置屏幕设为主屏。应用会临时添加屏幕，检查 60 Hz、30 Hz 和防休眠功能，约 30 秒内结束。窗口位置可能改变。屏幕布局必须恢复才能通过。若跳过或失败，请保留 Off 并通过 **Run 30-second check** 重试。系统死机时无法保证恢复。
+首次启动时请保持开盖并将内置屏幕设为主屏。应用会临时添加屏幕，检查 60 Hz、30 Hz 和防休眠功能，约 30 秒内结束。窗口位置可能改变。屏幕布局必须恢复才能通过。若跳过或失败，请保留 Off 并通过 **Run 30-second check** 重试。系统死机时无法保证恢复。
 
 **可选合盖测试**　连接外部电源且电量至少为 20%，在虚拟屏幕关闭时选择 **Test with lid closed**。听到 Ping 后 15 秒内合盖，听到 Glass 后打开。即使无声也请在合盖 30 秒后打开。未听到开始音时不要合盖。测试检查 60 Hz 下连续 17 秒的状态。
 
