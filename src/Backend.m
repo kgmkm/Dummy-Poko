@@ -1,6 +1,6 @@
 #import "Poko.h"
 
-// No second creation attempt after an ambiguous failure. Auto only falls
+// No backend switch after an ambiguous failure. Auto only falls
 // back on a preflight mismatch, before touching the display configuration.
 NSString *resolveBackend(NSString *choice, BOOL hasA, BOOL hasB) {
   if ([choice isEqual:@"Auto"])

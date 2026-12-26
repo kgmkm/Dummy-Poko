@@ -1,20 +1,25 @@
 #import "Poko.h"
-BOOL existingDisplay(void) {
+BOOL matchesDisplay(unsigned i) {
+  return i && !CGDisplayIsBuiltin(i) && CGDisplayVendorNumber(i) == 0x1234 &&
+         CGDisplayModelNumber(i) == 1080 && CGDisplaySerialNumber(i) == 7319;
+}
+ScreenPresence screenPresence(void) {
   CGDirectDisplayID ids[32];
   uint32_t n = 0;
-  if (CGGetOnlineDisplayList(32, ids, &n))
-    return YES;
+  if (CGGetOnlineDisplayList(32, ids, &n) || !n || n >= 32)
+    return ScreenUnknown;
   for (unsigned j = 0; j < n; j++) {
     unsigned i = ids[j];
-    if (CGDisplayVendorNumber(i) == 0x1234 && CGDisplayModelNumber(i) == 1080 &&
-        CGDisplaySerialNumber(i) == 7319)
-      return YES;
+    if (matchesDisplay(i))
+      return ScreenPresent;
   }
-  return NO;
+  return ScreenAbsent;
 }
+// Probe and backend preflight must fail closed on an indeterminate list.
+BOOL existingDisplay(void) { return screenPresence() != ScreenAbsent; }
 BOOL setRate(id display, unsigned hz) {
   unsigned i = identifier(display);
-  if (!i)
+  if (!matchesDisplay(i))
     return NO;
   CFArrayRef modes = CGDisplayCopyAllDisplayModes(i, NULL);
   if (!modes)
@@ -25,7 +30,8 @@ BOOL setRate(id display, unsigned hz) {
     if (CGDisplayModeGetPixelWidth(m) == 1920 &&
         CGDisplayModeGetPixelHeight(m) == 1080 &&
         fabs(CGDisplayModeGetRefreshRate(m) - hz) < 0.5) {
-      ok = CGDisplaySetDisplayMode(i, m, NULL) == kCGErrorSuccess;
+      ok = matchesDisplay(i) &&
+           CGDisplaySetDisplayMode(i, m, NULL) == kCGErrorSuccess;
       break;
     }
   }
@@ -33,6 +39,8 @@ BOOL setRate(id display, unsigned hz) {
   return ok;
 }
 BOOL separate(unsigned i) {
+  if (!matchesDisplay(i))
+    return NO;
   CGDirectDisplayID ids[16];
   uint32_t n = 0;
   if (CGGetOnlineDisplayList(16, ids, &n))
@@ -42,8 +50,8 @@ BOOL separate(unsigned i) {
     return NO;
   for (unsigned j = 0; j < n; j++) {
     if (ids[j] == i || CGDisplayMirrorsDisplay(ids[j]) == i) {
-      if (CGConfigureDisplayMirrorOfDisplay(cfg, ids[j],
-                                            kCGNullDirectDisplay)) {
+      if (!matchesDisplay(i) || CGConfigureDisplayMirrorOfDisplay(
+                                    cfg, ids[j], kCGNullDirectDisplay)) {
         CGCancelDisplayConfiguration(cfg);
         return NO;
       }
@@ -57,6 +65,8 @@ BOOL separate(unsigned i) {
 NSString *health(unsigned i, unsigned hz) {
   if (!i || !CGDisplayIsOnline(i))
     return @"Offline";
+  if (!matchesDisplay(i))
+    return @"Identity mismatch";
   if (CGDisplayIsInMirrorSet(i))
     return @"Mirrored";
   if (CGDisplayIsAsleep(i))

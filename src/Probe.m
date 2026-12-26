@@ -139,10 +139,16 @@ static NSDictionary *layout(void) {
   NSMutableDictionary *screens = [NSMutableDictionary dictionary];
   for (unsigned j = 0; j < count; j++) {
     unsigned i = ids[j];
+    CGDisplayModeRef mode = CGDisplayCopyDisplayMode(i);
+    if (!mode)
+      return nil;
+    double hz = CGDisplayModeGetRefreshRate(mode);
+    CGDisplayModeRelease(mode);
+    // macOS reports zero when there is no fixed nominal rate.
     screens[@(i)] = @[
-      NSStringFromRect(CGDisplayBounds(i)), @(CGDisplayMirrorsDisplay(i)),
-      @(CGDisplayIsMain(i)), @(CGDisplayPixelsWide(i)),
-      @(CGDisplayPixelsHigh(i))
+      @(lround(hz)), NSStringFromRect(CGDisplayBounds(i)),
+      @(CGDisplayMirrorsDisplay(i)), @(CGDisplayIsMain(i)),
+      @(CGDisplayPixelsWide(i)), @(CGDisplayPixelsHigh(i))
     ];
   }
   return screens;
@@ -156,10 +162,12 @@ static NSString *model(void) {
 }
 NSString *probeVersion(void) {
   return [NSString
-      stringWithFormat:@"%@ / macOS %@",
+      stringWithFormat:@"%@ (build %@) / macOS %@",
                        NSBundle.mainBundle
                                .infoDictionary[@"CFBundleShortVersionString"]
                            ?: @"dev",
+                       NSBundle.mainBundle.infoDictionary[@"CFBundleVersion"]
+                           ?: @"local",
                        NSProcessInfo.processInfo.operatingSystemVersionString];
 }
 static NSDictionary *result(NSString *outcome, NSString *restore) {
@@ -236,6 +244,10 @@ NSDictionary *runProbe(BOOL lid) {
       return result(outcome, @"matched");
   }
   return result(outcome, @"CHECK MANUALLY");
+}
+BOOL needsProbe(NSDictionary *r) {
+  return !r || [r[@"result"] hasPrefix:@"SKIP:"] ||
+         ![r[@"version"] isEqual:probeVersion()];
 }
 BOOL passed(NSDictionary *r) {
   return [r[@"backend"] isEqual:backend()] &&

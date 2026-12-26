@@ -49,7 +49,10 @@ static Menu *app;
   CableRecovery cable;
   IOPMAssertionID activity;
   double settleUntil, watchUntil;
-  BOOL rateAttempted, fallback, repairsPaused;
+  BOOL rateAttempted, fallback, repairsPaused, lowBattery, creationPaused;
+  unsigned rateTries;
+  double rateRetryAt;
+  BOOL extraCreationTried, leaseRetryQueued;
 }
 - (void)schedule:(double)delay {
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, delay * NSEC_PER_SEC),
@@ -112,8 +115,8 @@ static void changed(void) {
       [NSUserDefaults.standardUserDefaults dictionaryForKey:resultKey()];
   if (!passed(last) || !compatible())
     mode = 0;
-  if ((!last || ![last[@"version"] isEqual:probeVersion()]) && compatible() &&
-      readPower().lid == 0 && !existingDisplay())
+  if (needsProbe(last) && compatible() && readPower().lid == 0 &&
+      !existingDisplay())
     [self testHardware:nil];
   [self check];
 }
@@ -219,7 +222,8 @@ static void changed(void) {
 }
 - (void)recover {
   if (attempts >= 3) {
-    blocked = YES;
+    creationPaused = YES;
+    retryAt = now() + 120;
     return;
   }
   attempts++;
@@ -246,22 +250,35 @@ static void changed(void) {
   }
   if (blocked)
     return @"Recovery paused — retry from menu";
-  if (now() < retryAt)
+  if (now() < retryAt && !display)
     return @"Waiting";
   if (!display) {
     if (!compatible()) {
       blocked = YES;
       return @"Incompatible macOS";
     }
-    if (existingDisplay()) {
-      blocked = YES;
+    ScreenPresence presence = screenPresence();
+    if (presence == ScreenUnknown)
+      return @"Cannot read display list";
+    if (presence == ScreenPresent)
       return @"Display already exists";
+    if (power.lid != 0)
+      return @"Open lid to create display";
+    // One delayed attempt per recovery cycle, never an infinite create loop.
+    if (creationPaused) {
+      if (extraCreationTried)
+        return @"Creation paused — retry from menu";
+      extraCreationTried = YES;
     }
     display = createDisplay(hz);
     if (!display) {
       [self recover];
       return @"Creation failed";
     }
+    creationPaused = NO;
+    rateTries = 0;
+    rateRetryAt = 0;
+    rateAttempted = NO;
     initial = YES;
     retryAt = now() + 1;
     [self schedule:1.1];
@@ -269,6 +286,13 @@ static void changed(void) {
   }
   unsigned i = identifier(display);
   NSString *result = health(i, hz);
+  if ([result isEqual:@"Identity mismatch"]) {
+    if (![state isEqual:result])
+      os_log_error(OS_LOG_DEFAULT,
+                   "Unexpected identity for display %u; no changes made", i);
+    healthySince = 0;
+    return result;
+  }
   BOOL alternate = ![result isEqual:@"Ready"] &&
                    [health(i, hz == 30 ? 60 : 30) isEqual:@"Ready"];
   // Exhaustion stops mutations, never read-only checks on our live display.
@@ -280,13 +304,20 @@ static void changed(void) {
     repairsPaused = NO;
     if (!healthySince)
       healthySince = now();
-    if (now() - healthySince > 60)
+    if (now() - healthySince > 60) {
       attempts = 0;
+      extraCreationTried = NO;
+    }
     if (alternate) {
-      if (!rateAttempted && attempts < 3 && now() >= settleUntil) {
-        rateAttempted = YES;
+      if (!rateAttempted && attempts < 3 && power.lid == 0 &&
+          now() >= retryAt && now() >= settleUntil && now() >= rateRetryAt) {
+        rateTries++;
+        rateAttempted = rateTries >= 3;
+        rateRetryAt = now() + (rateTries == 1 ? 5 : 15);
         setRate(display, hz);
         [self schedule:1];
+        if (!rateAttempted)
+          [self schedule:rateRetryAt - now() + 0.1];
       }
       fallback = YES;
       return hz == 30 ? @"Running at 60 Hz" : @"Running at 30 Hz";
@@ -294,9 +325,16 @@ static void changed(void) {
     return result;
   }
   healthySince = 0;
+  if ([result isEqual:@"Asleep"] || power.lid < 0 ||
+      (power.lid != 0 && [result isEqual:@"Offline"])) {
+    failures = 0;
+    return result;
+  }
+  if (now() < retryAt)
+    return @"Waiting";
   if (repairsPaused)
     return F(@"Recovery paused · %@", result);
-  if (initial && [result isEqual:@"Mirrored"]) {
+  if (initial && [result isEqual:@"Mirrored"] && now() >= settleUntil) {
     separate(i);
     initial = NO;
     retryAt = now() + 0.7;
@@ -304,8 +342,7 @@ static void changed(void) {
     return @"Extending";
   }
   initial = NO;
-  if ([result isEqual:@"Asleep"] || now() < settleUntil ||
-      (power.lid == 1 && power.ac != 1))
+  if (now() < settleUntil || (power.lid == 1 && power.ac != 1))
     return result;
   if (++failures < 2) {
     retryAt = now() + 1;
@@ -321,9 +358,11 @@ static void changed(void) {
   }
   if ([result isEqual:@"Mirrored"])
     separate(i);
-  else if ([result isEqual:@"Offline"])
+  else if ([result isEqual:@"Offline"]) {
+    if (readPower().lid != 0)
+      return result;
     display = nil;
-  else
+  } else
     setRate(display, hz);
   os_log(OS_LOG_DEFAULT, "Display %u repair %u/3: %{public}@", i, attempts + 1,
          result);
@@ -338,6 +377,8 @@ static void changed(void) {
     if (mode && display &&
         (previous.lid != power.lid || previous.ac != power.ac)) {
       rateAttempted = NO;
+      rateTries = 0;
+      rateRetryAt = 0;
       settleUntil = now() + 4;
       failures = 0;
       [self schedule:4.1];
@@ -349,10 +390,12 @@ static void changed(void) {
     os_log_error(OS_LOG_DEFAULT, "Display exception: %{public}@", e.name);
   }
   BOOL ready = [state isEqual:@"Ready"] || fallback;
-  CableAction action =
-      cableStep(&cable, power, mode >= 2 && display && !blocked && !testing,
-                ready, now());
-  if (activity && (!eligible(power, mode >= 2, ready) || now() >= watchUntil)) {
+  BOOL batteryOK = batteryAllowsGuard(power.battery, &lowBattery);
+  BOOL serving = mode >= 2 && batteryOK;
+  BOOL asleep = display && !blocked && !testing && [state isEqual:@"Asleep"];
+  CableAction action = cableStep(
+      &cable, power, serving && display && !blocked && !testing, ready, now());
+  if (activity && (!eligible(power, serving, ready) || now() >= watchUntil)) {
     IOPMAssertionRelease(activity);
     activity = 0;
   }
@@ -368,18 +411,28 @@ static void changed(void) {
         CFSTR("Dummy-Poko AC restored"), kIOPMUserActiveLocal, &activity);
     os_log(OS_LOG_DEFAULT, "AC restore wake request result %x", err);
   }
-  GuardKind need = guardFor(power, mode >= 2, ready, openLid && !testing);
+  GuardKind need = serverGuard(power, serving, ready, asleep,
+                               openLid && batteryOK && !testing);
   if (need != activeGuard || !token || now() - lastLease >= 15 ||
       now() < lastLease || guardHeld(@(getpid())) != (int)need) {
-    renewLease(&token, need, 60);
+    BOOL acquired = refreshLease(&token, activeGuard, need, 60);
     activeGuard = token ? need : GuardOff;
-    lastLease = now();
+    if (acquired || !token)
+      lastLease = now();
+    if (!acquired && need != GuardOff && !leaseRetryQueued) {
+      leaseRetryQueued = YES;
+      dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC),
+                     dispatch_get_main_queue(), ^{
+                       self->leaseRetryQueued = NO;
+                       [self check];
+                     });
+    }
   }
-  BOOL warn =
-      (mode && !ready && !(power.lid == 0 && [state isEqual:@"Asleep"])) ||
-      (need && !token) ||
-      ((mode >= 2 || openLid) &&
-       (power.lid < 0 || power.ac < 0 || power.battery < 0));
+  BOOL warn = (mode && !ready &&
+               !(asleep && (power.lid == 0 || activeGuard == GuardStandby))) ||
+              (need && !token) ||
+              ((mode >= 2 || openLid) &&
+               (power.lid < 0 || power.ac < 0 || power.battery < 0));
   ui.mode = mode;
   ui.modeName = modes()[mode];
   ui.state = state;
@@ -389,7 +442,7 @@ static void changed(void) {
   ui.testing = testing;
   ui.warning = warn;
   ui.guarded = activeGuard == GuardDisplay;
-  ui.systemAwake = activeGuard == GuardSystem;
+  ui.systemAwake = activeGuard == GuardSystem || activeGuard == GuardStandby;
   [self updateButton];
   report = F(@"%@ · %@\nDisplay %u · 1920×1080 @ %u Hz (target)\nLid %@ · %@ · "
              @"Battery %@\nGuard %@ · Lease %.0f s\nUptime %.0f min · Retries "
@@ -402,9 +455,10 @@ static void changed(void) {
              : power.ac   ? @"AC"
                           : @"Battery",
              power.battery < 0 ? @"?" : F(@"%d%%", power.battery),
-             activeGuard == GuardSystem ? @"System only"
-             : token                    ? @"ON"
-                                        : @"OFF",
+             activeGuard == GuardStandby  ? @"Closed standby (system only)"
+             : activeGuard == GuardSystem ? @"System only"
+             : token                      ? @"ON"
+                                          : @"OFF",
              token ? MAX(0, 60 - now() + lastLease) : 0.,
              (now() - started) / 60, attempts,
              [NSDateFormatter
@@ -414,6 +468,8 @@ static void changed(void) {
   report = F(@"%@\nBackend: %@ (%@)", report, backend(),
              [NSUserDefaults.standardUserDefaults stringForKey:@"backend"]
                  ?: @"Auto");
+  if (lowBattery && (openLid || mode >= 2))
+    report = F(@"%@\nGuard paused until battery reaches 22%%", report);
   item.button.toolTip = [@"Dummy-Poko\n" stringByAppendingString:report];
   [self refreshWindow];
   NSDictionary *snapshot = @{
@@ -490,7 +546,8 @@ static void changed(void) {
             @"Allows display sleep, even with the virtual display disabled.");
   NSMenuItem *sleepSettings =
       [self entry:menu
-            title:label(@"内蔵ディスプレイ消灯設定を開く", @"Display sleep settings…")
+            title:label(@"内蔵ディスプレイ消灯設定を開く",
+                        @"Display sleep settings…")
            action:@selector(openSleepSettings:)];
   sleepSettings.toolTip =
       label(@"システム設定の「ロック画面」で消灯までの時間を設定します。",
@@ -498,7 +555,7 @@ static void changed(void) {
   sleepSettings.image =
       [NSImage imageWithSystemSymbolName:@"arrow.up.forward.square"
                 accessibilityDescription:nil];
-  if ((blocked || repairsPaused) && mode)
+  if ((blocked || repairsPaused || creationPaused) && mode)
     [self entry:menu
           title:label(@"復旧を再試行…", @"Retry recovery…")
          action:@selector(retry:)];
@@ -511,7 +568,7 @@ static void changed(void) {
     NSMenuItem *row =
         [self entry:rates
               title:value.intValue == 30
-                        ? label(@"30 Hz（推奨）", @"30 Hz (recommended)")
+                        ? label(@"30 Hz（初期値）", @"30 Hz (default)")
                         : @"60 Hz"
              action:@selector(selectRate:)];
     row.tag = value.intValue;
@@ -610,7 +667,7 @@ static void changed(void) {
   chooseBackend(choice);
   [NSUserDefaults.standardUserDefaults setObject:choice forKey:@"backend"];
   [self saveSettings];
-  repairsPaused = blocked = NO;
+  creationPaused = extraCreationTried = repairsPaused = blocked = NO;
   attempts = failures = 0;
   [self check];
   if (compatible() && !passed([NSUserDefaults.standardUserDefaults
@@ -639,8 +696,10 @@ static void changed(void) {
 }
 - (void)resetRecovery {
   rateAttempted = NO;
+  rateTries = 0;
+  rateRetryAt = 0;
   cable = (CableRecovery){0};
-  repairsPaused = blocked = NO;
+  creationPaused = extraCreationTried = repairsPaused = blocked = NO;
   attempts = failures = 0;
   retryAt = healthySince = 0;
 }
@@ -695,9 +754,10 @@ static void changed(void) {
     NSAlert *a = [NSAlert new];
     a.messageText = @"Keep the display awake while unattended?";
     a.informativeText =
-        @"On AC with the lid closed, automatic locking may be delayed. Lock "
+        @"On AC with the lid closed, automatic locking may not occur. Lock "
         @"manually before leaving. "
-        @"自動ロックが遅れる場合があります。離席時は手動でロックしてください。";
+        @"自動ロックが働かない場合があります。離席時は手動でロックしてください"
+        @"。";
     [a addButtonWithTitle:@"Cancel"];
     [a addButtonWithTitle:@"Enable"];
     if (a.runModal != NSAlertSecondButtonReturn)
@@ -762,6 +822,8 @@ static void changed(void) {
     [NSApp terminate:nil];
 }
 - (void)applicationWillTerminate:(NSNotification *)n {
+  if (activity)
+    IOPMAssertionRelease(activity);
   renewGuard(&token, NO, 60);
   unlink(path().fileSystemRepresentation);
 }

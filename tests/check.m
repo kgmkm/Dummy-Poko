@@ -14,10 +14,23 @@ int main(int argc, char **argv) {
                      (lid == 0 && ac == 1 && b >= 20 ? GuardSystem
                       : eligible(p, s, h)            ? GuardDisplay
                                                      : GuardOff));
+              assert(serverGuard(p, s, h, !h, NO) ==
+                     (s && lid == 1 && ac == 1 && b >= 20
+                          ? (h ? GuardDisplay : GuardStandby)
+                          : GuardOff));
+              assert(serverGuard(p, s, NO, NO, NO) == GuardOff);
               assert(eligible(p, s, h) ==
                      (lid == 1 && ac == 1 && b >= 20 && s && h));
             }
     Power ac = {1, 1, 94}, battery = {1, 0, 94};
+    BOOL low = NO;
+    assert(batteryAllowsGuard(20, &low));
+    for (int b = 19; b < 22; b++)
+      assert(!batteryAllowsGuard(b, &low));
+    assert(!batteryAllowsGuard(-1, &low) && low);
+    assert(batteryAllowsGuard(22, &low) && !low);
+    assert(batteryAllowsGuard(20, &low));
+    assert(!batteryAllowsGuard(-1, &low));
     CableRecovery cable = {0};
     assert(cableStep(&cable, ac, YES, YES, 0) == CableIdle);
     assert(cableStep(&cable, battery, YES, NO, 1) == CableIdle);
@@ -60,7 +73,10 @@ int main(int argc, char **argv) {
       sleep(5);
       assert(guardHeld(@(getpid())) == GuardOff);
       t = 0;
-      assert(renewGuard(&t, YES, 4));
+      assert(renewLease(&t, GuardStandby, 4));
+      sleep(1);
+      assert(guardHeld(@(getpid())) == GuardStandby);
+      assert(refreshLease(&t, GuardStandby, GuardDisplay, 4));
       sleep(1);
       assert(guardHeld(@(getpid())) == 1);
       sleep(6);

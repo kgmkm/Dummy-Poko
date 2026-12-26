@@ -41,22 +41,45 @@ GuardKind guardFor(Power p, BOOL server, BOOL healthy, BOOL openLid) {
     return GuardSystem;
   return eligible(p, server, healthy) ? GuardDisplay : GuardOff;
 }
+// Hold off after a low reading until the battery has recovered by two points.
+BOOL batteryAllowsGuard(int battery, BOOL *low) {
+  if (battery >= 0 && battery < 20)
+    *low = YES;
+  if (battery >= 22)
+    *low = NO;
+  return battery >= 20 && !*low;
+}
+GuardKind serverGuard(Power p, BOOL server, BOOL ready, BOOL asleep,
+                      BOOL openLid) {
+  if (!ready && asleep && eligible(p, server, YES))
+    return GuardStandby;
+  return guardFor(p, server, ready, openLid);
+}
 BOOL renewGuard(IOPMAssertionID *token, BOOL needed, double seconds) {
   return renewLease(token, needed ? GuardDisplay : GuardOff, seconds);
 }
 // Acquire the replacement before dropping the old lease. A stalled process
 // cannot renew it. Expired IDs are never used to infer current protection.
 BOOL renewLease(IOPMAssertionID *token, GuardKind kind, double seconds) {
+  return refreshLease(token, GuardOff, kind, seconds);
+}
+BOOL refreshLease(IOPMAssertionID *token, GuardKind current, GuardKind kind,
+                  double seconds) {
   IOPMAssertionID next = kIOPMNullAssertionID;
   if (kind != GuardOff) {
     IOReturn err = IOPMAssertionCreateWithDescription(
-        kind == GuardSystem ? kIOPMAssertionTypePreventUserIdleSystemSleep
-                            : kIOPMAssertionTypePreventUserIdleDisplaySleep,
-        kind == GuardSystem ? CFSTR("Dummy-Poko Open Lid")
-                            : CFSTR("Dummy-Poko Server"),
+        kind != GuardDisplay ? kIOPMAssertionTypePreventUserIdleSystemSleep
+                             : kIOPMAssertionTypePreventUserIdleDisplaySleep,
+        kind == GuardStandby  ? CFSTR("Dummy-Poko Closed Standby")
+        : kind == GuardSystem ? CFSTR("Dummy-Poko Open Lid")
+                              : CFSTR("Dummy-Poko Server"),
         NULL, NULL, NULL, seconds, kIOPMAssertionTimeoutActionRelease, &next);
     if (err) {
       os_log_error(OS_LOG_DEFAULT, "Guard acquisition failed: %x", err);
+      // A failed refresh must never extend the old deadline or retain a
+      // different kind of assertion across a power or lid transition.
+      if (current == kind && *token && guardHeld(@(getpid())) == (int)kind)
+        return NO;
       next = 0;
     }
   }
@@ -111,6 +134,9 @@ int guardHeld(NSNumber *pid) {
     if ([entry[(__bridge NSString *)kIOPMAssertionNameKey]
             isEqual:@"Dummy-Poko Server"])
       held |= GuardDisplay;
+    if ([entry[(__bridge NSString *)kIOPMAssertionNameKey]
+            isEqual:@"Dummy-Poko Closed Standby"])
+      held |= GuardStandby;
     if ([entry[(__bridge NSString *)kIOPMAssertionNameKey]
             isEqual:@"Dummy-Poko Open Lid"])
       held |= GuardSystem;

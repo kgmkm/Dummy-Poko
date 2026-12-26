@@ -5,13 +5,26 @@ typedef struct {
 } Power;
 Power readPower(void);
 BOOL eligible(Power p, BOOL server, BOOL healthy);
-typedef enum { GuardOff, GuardDisplay, GuardSystem } GuardKind;
+typedef enum {
+  GuardOff,
+  GuardDisplay,
+  GuardSystem,
+  GuardStandby = 4
+} GuardKind;
 GuardKind guardFor(Power p, BOOL server, BOOL healthy, BOOL openLid);
+BOOL batteryAllowsGuard(int battery, BOOL *low);
+GuardKind serverGuard(Power p, BOOL server, BOOL ready, BOOL asleep,
+                      BOOL openLid);
+BOOL refreshLease(IOPMAssertionID *token, GuardKind current, GuardKind need,
+                  double seconds);
 BOOL renewLease(IOPMAssertionID *token, GuardKind kind, double seconds);
 BOOL renewGuard(IOPMAssertionID *token, BOOL needed, double seconds);
 void watchPower(void (*changed)(void));
 BOOL compatible(void);
+typedef enum { ScreenUnknown, ScreenAbsent, ScreenPresent } ScreenPresence;
+ScreenPresence screenPresence(void);
 BOOL existingDisplay(void);
+BOOL matchesDisplay(unsigned i);
 id createDisplay(unsigned hz);
 BOOL setRate(id display, unsigned hz);
 unsigned identifier(id display);
@@ -23,6 +36,7 @@ NSDictionary *runProbe(BOOL lid);
 NSString *probeSummary(NSDictionary *result);
 NSString *probeVersion(void);
 BOOL passed(NSDictionary *result);
+BOOL needsProbe(NSDictionary *result);
 
 // Backend choice is pinned while a screen or a probe is active.
 BOOL compatibleA(void);

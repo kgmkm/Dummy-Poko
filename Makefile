@@ -18,6 +18,8 @@ uninstall:
 status:
 	bash service.sh status
 test: build
+	clang $(FLAGS) -Isrc tests/failures.m -o build/check-failures
+	build/check-failures
 	clang $(FLAGS) -Isrc $(CORE) tests/check.m -o build/check
 	build/check
 

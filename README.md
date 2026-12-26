@@ -15,7 +15,11 @@ Run a MacBook with the lid closed without an HDMI dummy plug. Dummy-Poko creates
 > [!WARNING]
 > **Dummy-Poko is experimental.** Keeping a display awake for extended periods may increase heat, power consumption and battery wear. Use a well-ventilated surface and stop if you notice unusual behavior.
 >
-> A macOS update may stop Dummy-Poko from working. This software controls display and power-related hardware through macOS. Use it at your own risk. Test it with physical access to your Mac before relying on remote access.
+> Dummy-Poko uses macOS to create a virtual display and prevent idle sleep. It leaves fan and charging settings alone. macOS updates can break compatibility. Use at your own risk.
+>
+> Allow ventilation for heavy workloads such as AI inference. Cooling benefits of an open lid or laptop cooler and the power difference between 30 and 60 Hz are unmeasured. Lock Screen settings let you shorten the display timeout (for example, to one minute).
+>
+> **Avoid unattended use beyond physical reach.** Preventing display sleep can keep automatic locking from triggering. Lock manually before leaving and test reconnection after locking. The virtual display remains on battery. Open the lid and disable it before carrying the Mac.
 
 > [!IMPORTANT]
 > Start with the 30-second check with the lid open. Before unattended use, verify that you can connect and reconnect after closing the lid while the Mac is within reach.
@@ -30,13 +34,17 @@ Run a MacBook with the lid closed without an HDMI dummy plug. Dummy-Poko creates
 
 **Display sleep settings…** opens System Settings → Lock Screen. Choose separate display timeouts for battery and AC power. Opening the settings leaves the display and current values unchanged.
 
-The closed-lid display guard requires a healthy display, a closed lid, AC and at least 20% battery. A 60-second lease expires if the app stalls. The app checks notifications and rechecks every 20 seconds.
+With the lid closed, Server prevents display sleep while the virtual screen is active. If that screen is identified and asleep, only idle system sleep is inhibited. A missing or mismatched display gets no protection. Reconnection is not guaranteed.
+
+Both lid modes require AC and at least 20% battery. After a reading below 20%, protection resumes at 22%. Notifications and 20-second checks renew a lease that expires 60 seconds after the last renewal if the app stalls.
 
 When AC returns within 30 seconds of a detected power loss in closed-lid Server mode, the app monitors recovery and may request display wake once by reporting local activity. This can delay automatic locking. A working 30 or 60 Hz display keeps its guard even if macOS restores the other refresh rate. Closed-lid sleep can still interrupt access. Open the lid before changing cables when remote availability matters.
 
 ## Requirements and testing
 
 For **MacBook Air and MacBook Pro with Apple silicon**. **Intel-based MacBooks are unsupported.** Requires macOS 13 or later and Xcode Command Line Tools. The table shows initial check results.
+
+The passes below were recorded on 0.3.0. Hardware validation of 0.4.0 is pending.
 
 | Model | macOS | Backend A | Backend B |
 |---|---|---|---|
@@ -47,13 +55,15 @@ For **MacBook Air and MacBook Pro with Apple silicon**. **Intel-based MacBooks a
 
 Open the lid and use the built-in display as the main screen. Copy this request into an AI agent that can run commands on this Mac.
 
-> Install Dummy-Poko on this Mac from https://github.com/kgmkm/Dummy-Poko. Stop on Intel Macs or if Dummy-Poko is installed or running. Check for a logged-in macOS desktop session, Git, make and clang. Clone the repository into a new directory. Review the README, Makefile and service.sh. Stop if this version lacks the initial 30-second check or `make report`. As the current user, run `make test`, `make install`, `make status` and `make report` in order. Leave the virtual display disabled and show me the initial check results. Keep security and power settings unchanged. Stop and report any errors.
+> Install Dummy-Poko on this Mac from https://github.com/kgmkm/Dummy-Poko. Stop on Intel Macs or if Dummy-Poko is installed or running. Check for a logged-in macOS desktop session, Git, make and clang. Clone the repository into a new directory. Use the requested tag or commit. Otherwise record and show the initial HEAD commit ID. Check out that exact commit before proceeding. Review the README, Makefile and service.sh. Stop if this version lacks the initial 30-second check or `make report`. As the current user, run `make test`, `make install`, `make status` and `make report` in order. Leave the virtual display disabled and show me the initial check results. Keep security and power settings unchanged. Stop and report any errors.
 
 The app installs in `~/Applications`. To install manually, run these commands in Terminal.
 
 ~~~sh
 git clone https://github.com/kgmkm/Dummy-Poko.git
 cd Dummy-Poko
+git rev-parse HEAD
+git switch --detach HEAD
 make test
 make install
 make status
@@ -80,7 +90,7 @@ The menu bar shows the active backend and refresh rate. A lightning bolt means i
 
 With the lid open, disable the virtual display and wait for the internal screen before switching backends. Auto prefers A. It only tries B if A fails preflight. B is experimental and limited to arm64 build 25G83. Checks are saved separately for each backend.
 
-Enable the display and select Server if needed. The bolt indicates active sleep prevention. Lock manually before leaving. Existing users retain their previous refresh rate.
+Enable the display and select Server if needed. The bolt indicates active sleep prevention. Lock manually before leaving. Uninstalling clears preferences. Checks are specific to macOS, app version, build and backend. Retest locally and re-enable the screen after updating.
 
 ## Uninstallation
 
@@ -92,8 +102,8 @@ make uninstall
 
 ## Known limitations
 
-- Automatic lock may be delayed. Unplugging AC may put the Mac to sleep. A virtual screen remains on battery until stopped.
-- No protection against forced sleep or FileVault prompts. After updates test locally. A process crash requires manual relaunch. Recovery stops after three retries without sustained health. Choose Retry recovery to try again.
+- Forced sleep and FileVault prompts can interrupt access. Relaunch manually after a crash.
+- The app does not recreate a display with the lid closed. Repairs stop after three retries. Creation failures get one extra attempt after about two minutes with the lid open. Open the lid and choose Retry recovery if needed.
 - Black screens occurred during earlier remote tests. Try reconnecting or open the lid. Avoid unattended operation until you have checked recovery and thermal behavior on your Mac.
 
 ## License

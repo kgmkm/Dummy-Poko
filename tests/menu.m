@@ -1,8 +1,19 @@
 // Exercise menu construction without registering a second status item or
 // starting the application's display/power controllers.
 #import "Poko.h"
-static unsigned simulatedRate;
+static unsigned simulatedRate, creations;
+static NSString *fault;
+static ScreenPresence mockPresence;
+#define screenPresence() mockPresence
+#define compatible() YES
+static BOOL failCreation;
+static unsigned rateWrites;
+#define createDisplay(hz) (creations++, failCreation ? nil : [NSObject new])
+#define setRate(d, h) (++rateWrites)
+
 static NSString *fakeHealth(unsigned i, unsigned rate) {
+  if (fault)
+    return fault;
   return simulatedRate == rate ? @"Ready" : @"Mirrored";
 }
 #define health fakeHealth
@@ -42,6 +53,76 @@ int main(void) {
       assert([[m valueForKey:@"attempts"] intValue] == 0);
       [m setValue:@YES forKey:@"blocked"];
       assert([[m inspect] containsString:@"paused"]);
+    }
+    Menu *remote = [Menu new];
+    [remote setValue:@2 forKey:@"mode"];
+    [remote setValue:@30 forKey:@"hz"];
+    Power closed = {1, 1, 80};
+    [remote setValue:[NSValue value:&closed withObjCType:@encode(Power)]
+              forKey:@"power"];
+    NSObject *original = [NSObject new];
+    [remote setValue:original forKey:@"display"];
+    for (NSString *s in @[ @"Offline", @"Identity mismatch", @"Asleep" ]) {
+      fault = s;
+      for (int n = 0; n < 5; n++)
+        assert([[remote inspect] isEqual:s]);
+      assert([remote valueForKey:@"display"] == original);
+      assert(![[remote valueForKey:@"attempts"] intValue]);
+    }
+    fault = nil;
+    [remote setValue:nil forKey:@"display"];
+    mockPresence = ScreenUnknown;
+    assert([[remote inspect] containsString:@"Cannot read"]);
+    mockPresence = ScreenPresent;
+    assert([[remote inspect] containsString:@"already exists"]);
+    mockPresence = ScreenAbsent;
+    assert([[remote inspect] containsString:@"Open lid"] && !creations);
+    closed.lid = 0;
+    [remote setValue:[NSValue value:&closed withObjCType:@encode(Power)]
+              forKey:@"power"];
+    assert([[remote inspect] isEqual:@"Starting"] && creations == 1);
+    simulatedRate = 60;
+    [remote setValue:@0 forKey:@"retryAt"];
+    for (int j = 0; j < 6; j++) {
+      [remote setValue:@0 forKey:@"rateRetryAt"];
+      [remote inspect];
+    }
+    assert(rateWrites == 3);
+    failCreation = YES;
+    creations = 0;
+    Menu *failed = [Menu new];
+    [failed setValue:@2 forKey:@"mode"];
+    [failed setValue:[NSValue value:&closed withObjCType:@encode(Power)]
+              forKey:@"power"];
+    for (int j = 0; j < 5; j++) {
+      [failed setValue:@0 forKey:@"retryAt"];
+      assert([[failed inspect] isEqual:@"Creation failed"]);
+      assert([[failed inspect] isEqual:@"Waiting"]);
+    }
+    [failed setValue:@0 forKey:@"retryAt"];
+    assert([[failed inspect] containsString:@"paused"] && creations == 5);
+    NSDictionary *valid = @{
+      @"backend" : backend(),
+      @"version" : probeVersion(),
+      @"result" : @"PASS: ok",
+      @"layout" : @"matched"
+    };
+    assert(passed(valid) && !needsProbe(valid));
+    assert(needsProbe(nil));
+    NSMutableDictionary *stale = valid.mutableCopy;
+    stale[@"version"] = [probeVersion()
+        stringByReplacingOccurrencesOfString:@"(build "
+                                  withString:@"(build previous-"];
+    assert(!passed(stale) && needsProbe(stale));
+    stale = valid.mutableCopy;
+    stale[@"result"] = @"SKIP: lid";
+    assert(!passed(stale) && needsProbe(stale));
+    stale[@"result"] = @"FAIL: timeout";
+    assert(!passed(stale) && !needsProbe(stale));
+    for (NSString *key in valid) {
+      NSMutableDictionary *bad = valid.mutableCopy;
+      bad[key] = @"invalid";
+      assert(!passed(bad));
     }
     Menu *controller = [Menu new];
     TestItem *stub = [TestItem new];
