@@ -56,5 +56,5 @@ typedef struct {
   double lost, restored;
 } CableRecovery;
 typedef enum { CableIdle, CableWatch, CableWake } CableAction;
-CableAction cableStep(CableRecovery *r, Power p, BOOL serving, BOOL usable,
-                      double t);
+CableAction cableStep(CableRecovery *r, Power p, BOOL serving, BOOL ready,
+                      BOOL asleep, double t);

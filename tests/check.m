@@ -32,15 +32,27 @@ int main(int argc, char **argv) {
     assert(batteryAllowsGuard(20, &low));
     assert(!batteryAllowsGuard(-1, &low));
     CableRecovery cable = {0};
-    assert(cableStep(&cable, ac, YES, YES, 0) == CableIdle);
-    assert(cableStep(&cable, battery, YES, NO, 1) == CableIdle);
-    assert(cableStep(&cable, ac, YES, NO, 4) == CableWatch);
-    assert(cableStep(&cable, ac, YES, YES, 5) == CableWatch);
-    assert(cableStep(&cable, ac, YES, YES, 6) == CableWake);
-    assert(cableStep(&cable, ac, YES, YES, 7) == CableIdle);
+    assert(cableStep(&cable, ac, YES, YES, NO, 0) == CableIdle);
+    assert(cableStep(&cable, battery, YES, NO, NO, 1) == CableIdle);
+    assert(cableStep(&cable, ac, YES, NO, NO, 4) == CableWatch);
+    assert(cableStep(&cable, ac, YES, YES, NO, 5) == CableWatch);
+    assert(cableStep(&cable, ac, YES, YES, NO, 6) == CableWake);
+    assert(cableStep(&cable, ac, YES, YES, NO, 7) == CableIdle);
+    // AC returns, then the display goes back to sleep one second later.
+    CableRecovery h3 = {0};
+    assert(cableStep(&h3, ac, YES, NO, YES, 0) == CableIdle);
+    assert(cableStep(&h3, battery, YES, NO, YES, 1) == CableIdle);
+    assert(cableStep(&h3, ac, YES, NO, YES, 4) == CableIdle);
+    assert(cableStep(&h3, ac, YES, YES, NO, 5) == CableIdle);
+    assert(cableStep(&h3, battery, YES, NO, YES, 6) == CableIdle);
+    assert(cableStep(&h3, ac, YES, YES, NO, 11) == CableWatch);
+    assert(cableStep(&h3, ac, YES, NO, YES, 12) == CableWatch);
+    assert(cableStep(&h3, ac, YES, NO, YES, 13) == CableWake);
+    assert(cableStep(&h3, ac, YES, NO, YES, 14) == CableIdle);
+    assert(cableStep(&h3, ac, YES, YES, NO, 15) == CableIdle);
     for (int test = 0; test < 7; test++) {
-      cableStep(&cable, ac, YES, YES, 10);
-      cableStep(&cable, battery, YES, NO, 11);
+      cableStep(&cable, ac, YES, YES, NO, 10);
+      cableStep(&cable, battery, YES, NO, NO, 11);
       Power restored = ac;
       if (test == 0)
         restored.lid = 0;
@@ -49,10 +61,13 @@ int main(int argc, char **argv) {
       if (test == 2)
         restored.battery = 19;
       double t = test == 3 ? 45 : 14;
-      cableStep(&cable, restored, test != 4, YES, t);
-      assert(cableStep(&cable, ac, YES, test != 5, t + (test == 6 ? 10 : 3)) !=
-             CableWake);
-      assert(cableStep(&cable, ac, YES, YES, t + 12) == CableIdle);
+      cableStep(&cable, restored, test != 4, YES, NO, t);
+      double checkAt = t + (test == 6 ? 10 : 3);
+      CableRecovery sleeping = cable;
+      assert(cableStep(&cable, ac, YES, test != 5, NO, checkAt) != CableWake);
+      if (test != 5) // Case 5 models an unavailable display, not sleep.
+        assert(cableStep(&sleeping, ac, YES, NO, YES, checkAt) != CableWake);
+      assert(cableStep(&cable, ac, YES, YES, NO, t + 12) == CableIdle);
     }
     assert([resolveBackend(@"Auto", YES, YES) isEqual:@"A"]);
     assert([resolveBackend(@"Auto", NO, YES) isEqual:@"B"]);

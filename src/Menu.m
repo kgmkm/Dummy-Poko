@@ -393,9 +393,10 @@ static void changed(void) {
   BOOL batteryOK = batteryAllowsGuard(power.battery, &lowBattery);
   BOOL serving = mode >= 2 && batteryOK;
   BOOL asleep = display && !blocked && !testing && [state isEqual:@"Asleep"];
-  CableAction action = cableStep(
-      &cable, power, serving && display && !blocked && !testing, ready, now());
-  if (activity && (!eligible(power, serving, ready) || now() >= watchUntil)) {
+  BOOL canRecover = serving && display && !blocked && !testing;
+  CableAction action = cableStep(&cable, power, canRecover, ready, asleep, now());
+  if (activity && (!eligible(power, canRecover, ready || asleep) ||
+                   now() >= watchUntil || action == CableWake)) {
     IOPMAssertionRelease(activity);
     activity = 0;
   }

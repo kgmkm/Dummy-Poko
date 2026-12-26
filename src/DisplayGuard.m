@@ -144,8 +144,8 @@ int guardHeld(NSNumber *pid) {
   return held;
 }
 
-CableAction cableStep(CableRecovery *r, Power p, BOOL serving, BOOL usable,
-                      double t) {
+CableAction cableStep(CableRecovery *r, Power p, BOOL serving, BOOL ready,
+                      BOOL asleep, double t) {
   enum { idle, armed, unplugged, settling };
   if (!serving || p.lid != 1 || p.battery < 20 || p.ac < 0) {
     *r = (CableRecovery){0};
@@ -169,14 +169,15 @@ CableAction cableStep(CableRecovery *r, Power p, BOOL serving, BOOL usable,
   if (r->phase == settling) {
     double elapsed = t - r->restored;
     if (elapsed >= 0 && elapsed <= 8) {
-      if (elapsed < 2 || !usable)
+      // Only an already armed recovery may wake an owned sleeping display.
+      if (elapsed < 2 || !(ready || asleep))
         return CableWatch;
       r->phase = armed;
       return CableWake;
     }
     r->phase = idle;
   }
-  if (usable)
+  if (ready)
     r->phase = armed;
   return CableIdle;
 }
