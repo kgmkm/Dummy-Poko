@@ -35,7 +35,8 @@ static Menu *app;
   PokoStatus *ui;
   id display;
   NSInteger mode; // effective state: off, screen only, or guarded screen
-  BOOL server;
+  BOOL server, openLid;
+  GuardKind activeGuard;
   unsigned hz;
   unsigned attempts, failures;
   IOPMAssertionID token;
@@ -80,6 +81,7 @@ static void changed(void) {
   mascot.template = YES;
   mascot.size = NSMakeSize(19, 19);
   NSDictionary *settings = preferences(NSUserDefaults.standardUserDefaults);
+  openLid = [NSUserDefaults.standardUserDefaults boolForKey:@"openLidAwake"];
   server = [settings[@"server"] boolValue];
   hz = [settings[@"hz"] integerValue] == 60 ? 60 : 30;
   mode = [settings[@"enabled"] boolValue] ? (server ? 2 : 1) : 0;
@@ -366,16 +368,18 @@ static void changed(void) {
         CFSTR("Dummy-Poko AC restored"), kIOPMUserActiveLocal, &activity);
     os_log(OS_LOG_DEFAULT, "AC restore wake request result %x", err);
   }
-  BOOL need = eligible(power, mode >= 2, ready);
-  if (!need || !token || now() - lastLease >= 15 || now() < lastLease ||
-      guardHeld(@(getpid())) == 0) {
-    renewGuard(&token, need, 60);
+  GuardKind need = guardFor(power, mode >= 2, ready, openLid && !testing);
+  if (need != activeGuard || !token || now() - lastLease >= 15 ||
+      now() < lastLease || guardHeld(@(getpid())) != (int)need) {
+    renewLease(&token, need, 60);
+    activeGuard = token ? need : GuardOff;
     lastLease = now();
   }
   BOOL warn =
-      mode &&
-      (!ready || (need && !token) ||
-       (mode >= 2 && (power.lid < 0 || power.ac < 0 || power.battery < 0)));
+      (mode && !ready && !(power.lid == 0 && [state isEqual:@"Asleep"])) ||
+      (need && !token) ||
+      ((mode >= 2 || openLid) &&
+       (power.lid < 0 || power.ac < 0 || power.battery < 0));
   ui.mode = mode;
   ui.modeName = modes()[mode];
   ui.state = state;
@@ -384,25 +388,29 @@ static void changed(void) {
   ui.hz = fallback ? (hz == 30 ? 60 : 30) : hz;
   ui.testing = testing;
   ui.warning = warn;
-  ui.guarded = token != 0;
+  ui.guarded = activeGuard == GuardDisplay;
+  ui.systemAwake = activeGuard == GuardSystem;
   [self updateButton];
-  report =
-      F(@"%@ · %@\nDisplay %u · 1920×1080 @ %u Hz (target)\nLid %@ · %@ · "
-        @"Battery %@\nGuard %@ · Lease %.0f s\nUptime %.0f min · Retries "
-        @"%u/3\nChecked %@",
-        modes()[mode], state, display ? identifier(display) : 0, hz,
-        power.lid < 0 ? @"?"
-        : power.lid   ? @"closed"
-                      : @"open",
-        power.ac < 0 ? @"?"
-        : power.ac   ? @"AC"
-                     : @"Battery",
-        power.battery < 0 ? @"?" : F(@"%d%%", power.battery),
-        token ? @"ON" : @"OFF", token ? MAX(0, 60 - now() + lastLease) : 0.,
-        (now() - started) / 60, attempts,
-        [NSDateFormatter localizedStringFromDate:NSDate.date
-                                       dateStyle:NSDateFormatterShortStyle
-                                       timeStyle:NSDateFormatterMediumStyle]);
+  report = F(@"%@ · %@\nDisplay %u · 1920×1080 @ %u Hz (target)\nLid %@ · %@ · "
+             @"Battery %@\nGuard %@ · Lease %.0f s\nUptime %.0f min · Retries "
+             @"%u/3\nChecked %@",
+             modes()[mode], state, display ? identifier(display) : 0, hz,
+             power.lid < 0 ? @"?"
+             : power.lid   ? @"closed"
+                           : @"open",
+             power.ac < 0 ? @"?"
+             : power.ac   ? @"AC"
+                          : @"Battery",
+             power.battery < 0 ? @"?" : F(@"%d%%", power.battery),
+             activeGuard == GuardSystem ? @"System only"
+             : token                    ? @"ON"
+                                        : @"OFF",
+             token ? MAX(0, 60 - now() + lastLease) : 0.,
+             (now() - started) / 60, attempts,
+             [NSDateFormatter
+                 localizedStringFromDate:NSDate.date
+                               dateStyle:NSDateFormatterShortStyle
+                               timeStyle:NSDateFormatterMediumStyle]);
   report = F(@"%@\nBackend: %@ (%@)", report, backend(),
              [NSUserDefaults.standardUserDefaults stringForKey:@"backend"]
                  ?: @"Auto");
@@ -413,7 +421,7 @@ static void changed(void) {
     @"pid" : @(getpid()),
     @"ok" : @(!warn),
     @"report" : report,
-    @"guard" : @(token != 0)
+    @"guard" : @(activeGuard)
   };
   [snapshot writeToFile:path() atomically:YES];
 }
@@ -472,6 +480,14 @@ static void changed(void) {
           title:label(@"画面を有効にすると適用されます",
                       @"Applies when the display is enabled")
          action:NULL];
+  NSMenuItem *awake = [self entry:menu
+                            title:label(@"開蓋時に本体のスリープを防ぐ（AC）",
+                                        @"Keep Mac awake with lid open (AC)")
+                           action:@selector(toggleOpenLid:)];
+  awake.state = openLid;
+  awake.toolTip =
+      label(@"画面は消灯できます。仮想画面がオフでも有効です。",
+            @"Allows display sleep, even with the virtual display disabled.");
   if ((blocked || repairsPaused) && mode)
     [self entry:menu
           title:label(@"復旧を再試行…", @"Retry recovery…")
@@ -631,7 +647,6 @@ static void changed(void) {
     if (![self confirm])
       return;
     mode = 0;
-    renewGuard(&token, NO, 60);
     display = nil;
   } else {
     if (!compatible() || !passed([NSUserDefaults.standardUserDefaults
@@ -641,6 +656,13 @@ static void changed(void) {
   }
   [self resetRecovery];
   [self saveSettings];
+  [self check];
+}
+- (void)toggleOpenLid:(id)sender {
+  if (testing)
+    return;
+  openLid = !openLid;
+  [NSUserDefaults.standardUserDefaults setBool:openLid forKey:@"openLidAwake"];
   [self check];
 }
 - (void)toggleServer:(id)sender {
@@ -734,7 +756,7 @@ static int status(void) {
   }
   puts([s[@"report"] UTF8String]);
   int held = guardHeld(s[@"pid"]);
-  if (held != [s[@"guard"] boolValue]) {
+  if (held != [s[@"guard"] intValue]) {
     puts("Guard assertion mismatch");
     return 1;
   }

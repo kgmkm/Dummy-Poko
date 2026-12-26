@@ -22,9 +22,11 @@ Run a MacBook with the lid closed without an HDMI dummy plug. Dummy-Poko creates
 
 ## Features
 
-**Enable virtual display** adds a 1080p screen. **Server (prevent display sleep)** controls idle display sleep prevention independently. Choose **Refresh rate → 30 Hz** (default) or **60 Hz** with either setting. The display starts disabled on a new installation. Disabling it releases the guard but remembers the server and refresh preferences.
+**Enable virtual display** adds a 1080p screen. **Server (prevent display sleep)** controls idle display sleep prevention independently. Choose **Refresh rate → 30 Hz** (default) or **60 Hz** with either setting. The display starts disabled on a new installation. Disabling it releases the display guard but remembers the server and refresh preferences.
 
-The guard requires a healthy display, a closed lid, AC and at least 20% battery. A 60-second lease expires if the app stalls. The app checks notifications and rechecks every 20 seconds.
+**Keep Mac awake with lid open (AC)** lets long jobs such as AI inference continue while the screen sleeps. Off by default, it prevents idle system sleep with the lid open, AC connected and at least 20% battery, even with the virtual display off. macOS still controls display sleep and locking. Closing the lid releases this assertion and the closed-lid Server policy takes over. The setting persists across launches. Any cooling benefit is unverified.
+
+The closed-lid display guard requires a healthy display, a closed lid, AC and at least 20% battery. A 60-second lease expires if the app stalls. The app checks notifications and rechecks every 20 seconds.
 
 When AC returns within 30 seconds of a detected power loss in closed-lid Server mode, the app monitors recovery and may request display wake once by reporting local activity. This can delay automatic locking. A working 30 or 60 Hz display keeps its guard even if macOS restores the other refresh rate. Closed-lid sleep can still interrupt access. Open the lid before changing cables when remote availability matters.
 

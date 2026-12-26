@@ -5,7 +5,7 @@ static inline NSString *label(NSString *ja, NSString *en) {
 }
 @interface PokoStatus : NSObject
 @property NSInteger mode;
-@property BOOL testing, warning, guarded;
+@property BOOL testing, warning, guarded, systemAwake;
 @property(copy) NSString *state, *driver, *modeName;
 @property unsigned hz;
 @property Power power;

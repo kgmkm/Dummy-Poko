@@ -8,6 +8,12 @@ int main(int argc, char **argv) {
           for (int s = 0; s < 2; s++)
             for (int h = 0; h < 2; h++) {
               Power p = {lid, ac, b};
+              assert(guardFor(p, s, h, NO) ==
+                     (eligible(p, s, h) ? GuardDisplay : GuardOff));
+              assert(guardFor(p, s, h, YES) ==
+                     (lid == 0 && ac == 1 && b >= 20 ? GuardSystem
+                      : eligible(p, s, h)            ? GuardDisplay
+                                                     : GuardOff));
               assert(eligible(p, s, h) ==
                      (lid == 1 && ac == 1 && b >= 20 && s && h));
             }
@@ -48,6 +54,12 @@ int main(int argc, char **argv) {
     printf("lid=%d ac=%d battery=%d\n", p.lid, p.ac, p.battery);
     if (argc == 2 && !strcmp(argv[1], "lease")) {
       IOPMAssertionID t = 0;
+      assert(renewLease(&t, GuardSystem, 4));
+      sleep(1);
+      assert(guardHeld(@(getpid())) == GuardSystem);
+      sleep(5);
+      assert(guardHeld(@(getpid())) == GuardOff);
+      t = 0;
       assert(renewGuard(&t, YES, 4));
       sleep(1);
       assert(guardHeld(@(getpid())) == 1);

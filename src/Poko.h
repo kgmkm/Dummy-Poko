@@ -5,6 +5,9 @@ typedef struct {
 } Power;
 Power readPower(void);
 BOOL eligible(Power p, BOOL server, BOOL healthy);
+typedef enum { GuardOff, GuardDisplay, GuardSystem } GuardKind;
+GuardKind guardFor(Power p, BOOL server, BOOL healthy, BOOL openLid);
+BOOL renewLease(IOPMAssertionID *token, GuardKind kind, double seconds);
 BOOL renewGuard(IOPMAssertionID *token, BOOL needed, double seconds);
 void watchPower(void (*changed)(void));
 BOOL compatible(void);

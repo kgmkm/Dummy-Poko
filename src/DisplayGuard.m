@@ -36,15 +36,25 @@ Power readPower(void) {
 BOOL eligible(Power p, BOOL server, BOOL healthy) {
   return server && healthy && p.lid == 1 && p.ac == 1 && p.battery >= 20;
 }
+GuardKind guardFor(Power p, BOOL server, BOOL healthy, BOOL openLid) {
+  if (openLid && p.lid == 0 && p.ac == 1 && p.battery >= 20)
+    return GuardSystem;
+  return eligible(p, server, healthy) ? GuardDisplay : GuardOff;
+}
+BOOL renewGuard(IOPMAssertionID *token, BOOL needed, double seconds) {
+  return renewLease(token, needed ? GuardDisplay : GuardOff, seconds);
+}
 // Acquire the replacement before dropping the old lease. A stalled process
 // cannot renew it. Expired IDs are never used to infer current protection.
-BOOL renewGuard(IOPMAssertionID *token, BOOL needed, double seconds) {
+BOOL renewLease(IOPMAssertionID *token, GuardKind kind, double seconds) {
   IOPMAssertionID next = kIOPMNullAssertionID;
-  if (needed) {
+  if (kind != GuardOff) {
     IOReturn err = IOPMAssertionCreateWithDescription(
-        kIOPMAssertionTypePreventUserIdleDisplaySleep,
-        CFSTR("Dummy-Poko Server"), NULL, NULL, NULL, seconds,
-        kIOPMAssertionTimeoutActionRelease, &next);
+        kind == GuardSystem ? kIOPMAssertionTypePreventUserIdleSystemSleep
+                            : kIOPMAssertionTypePreventUserIdleDisplaySleep,
+        kind == GuardSystem ? CFSTR("Dummy-Poko Open Lid")
+                            : CFSTR("Dummy-Poko Server"),
+        NULL, NULL, NULL, seconds, kIOPMAssertionTimeoutActionRelease, &next);
     if (err) {
       os_log_error(OS_LOG_DEFAULT, "Guard acquisition failed: %x", err);
       next = 0;
@@ -96,11 +106,14 @@ int guardHeld(NSNumber *pid) {
   if (IOPMCopyAssertionsByProcess(&assertions) != kIOReturnSuccess)
     return -1;
   NSDictionary *byPID = CFBridgingRelease(assertions);
-  BOOL held = NO;
+  int held = GuardOff;
   for (NSDictionary *entry in byPID[pid]) {
     if ([entry[(__bridge NSString *)kIOPMAssertionNameKey]
             isEqual:@"Dummy-Poko Server"])
-      held = YES;
+      held |= GuardDisplay;
+    if ([entry[(__bridge NSString *)kIOPMAssertionNameKey]
+            isEqual:@"Dummy-Poko Open Lid"])
+      held |= GuardSystem;
   }
   return held;
 }
