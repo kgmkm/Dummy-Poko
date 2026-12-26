@@ -87,14 +87,19 @@ int main(void) {
     [controller setValue:@YES forKey:@"openLid"];
     [controller menuNeedsUpdate:menu];
     assert([menu itemAtIndex:4].state);
-    NSMenu *rates = [menu itemAtIndex:6].submenu;
+    NSMenuItem *sleepSettings = [menu itemAtIndex:5];
+    assert(sleepSettings.action == @selector(openSleepSettings:));
+    assert(sleepSettings.target == controller);
+    if (getenv("POKO_TEST_SETTINGS"))
+      [controller openSleepSettings:sleepSettings];
+    NSMenu *rates = [menu itemAtIndex:7].submenu;
     assert([rates itemAtIndex:0].state && ![rates itemAtIndex:1].state);
     assert([rates itemAtIndex:1].tag == 60 && [rates itemAtIndex:0].tag == 30);
-    NSMenu *drivers = [menu itemAtIndex:7].submenu;
+    NSMenu *drivers = [menu itemAtIndex:8].submenu;
     assert(drivers && drivers.numberOfItems == 4);
     for (NSMenuItem *row in drivers.itemArray)
       assert(!row.action);
-    assert([menu itemAtIndex:9].submenu.itemArray.firstObject.action ==
+    assert([menu itemAtIndex:10].submenu.itemArray.firstObject.action ==
            @selector(compact:));
     for (int flag = 0; flag <= 1; flag++)
       for (int hz = 30; hz <= 60; hz += 30) {
@@ -103,13 +108,13 @@ int main(void) {
         [controller setValue:@(hz) forKey:@"hz"];
         [controller menuNeedsUpdate:menu];
         assert([menu itemAtIndex:3].state == flag);
-        NSMenuItem *rateItem = [[menu itemAtIndex:6].submenu itemWithTag:hz];
+        NSMenuItem *rateItem = [[menu itemAtIndex:7].submenu itemWithTag:hz];
         assert(rateItem.state && rateItem.action == @selector(selectRate:));
       }
     [controller setValue:@NO forKey:@"server"];
     [controller setValue:@0 forKey:@"mode"];
     [controller menuNeedsUpdate:menu];
-    assert([menu itemAtIndex:7].submenu.itemArray.firstObject.action ==
+    assert([menu itemAtIndex:8].submenu.itemArray.firstObject.action ==
            @selector(switchBackend:));
     for (int i = 0; i < 4; i++) {
       ui.testing = i == 0;

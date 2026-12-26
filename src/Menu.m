@@ -488,6 +488,16 @@ static void changed(void) {
   awake.toolTip =
       label(@"画面は消灯できます。仮想画面がオフでも有効です。",
             @"Allows display sleep, even with the virtual display disabled.");
+  NSMenuItem *sleepSettings =
+      [self entry:menu
+            title:label(@"内蔵ディスプレイ消灯…", @"Display sleep settings…")
+           action:@selector(openSleepSettings:)];
+  sleepSettings.toolTip =
+      label(@"システム設定の「ロック画面」で消灯までの時間を設定します。",
+            @"Set the display timeout in System Settings → Lock Screen.");
+  sleepSettings.image =
+      [NSImage imageWithSystemSymbolName:@"arrow.up.forward.square"
+                accessibilityDescription:nil];
   if ((blocked || repairsPaused) && mode)
     [self entry:menu
           title:label(@"復旧を再試行…", @"Retry recovery…")
@@ -657,6 +667,17 @@ static void changed(void) {
   [self resetRecovery];
   [self saveSettings];
   [self check];
+}
+- (void)openSleepSettings:(id)sender {
+  NSURL *url = [NSURL URLWithString:@"x-apple.systempreferences:com.apple.Lock-"
+                                    @"Screen-Settings.extension"];
+  if (![NSWorkspace.sharedWorkspace openURL:url]) {
+    NSAlert *alert = [NSAlert new];
+    alert.messageText =
+        label(@"「システム設定」から「ロック画面」を開いてください。",
+              @"Open System Settings → Lock Screen.");
+    [alert runModal];
+  }
 }
 - (void)toggleOpenLid:(id)sender {
   if (testing)
