@@ -22,6 +22,8 @@
 
 ## 主要功能
 
+<p align="center"><img src="assets/menu-bar.png" width="635" alt="Dummy-Poko 日文菜单，开盖时使用后端 B，刷新率为 30 Hz"></p>
+
 **Enable virtual display** 添加 1080p 虚拟屏幕。**Server (prevent display sleep)** 可单独控制防休眠功能。无论是否启用 Server，都可以在 **Refresh rate** 中选择 30 Hz（默认）或 60 Hz。首次安装时这些选项均关闭。关闭虚拟屏幕后会解除屏幕防休眠，保留 Server 和刷新率偏好。
 
 **Keep Mac awake with lid open (AC)** 适用于屏幕熄灭后仍需继续运行的任务，例如 AI 模型推理。此选项默认关闭。开盖、连接外部电源且电量至少为 20% 时，即使关闭了虚拟屏幕，也会阻止系统闲置休眠。屏幕休眠和锁屏仍由 macOS 控制。合盖后此功能暂停，改用合盖时的 Server 设置。应用会记住此选项。降温效果尚未验证。

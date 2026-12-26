@@ -22,6 +22,8 @@ Run a MacBook with the lid closed without an HDMI dummy plug. Dummy-Poko creates
 
 ## Features
 
+<p align="center"><img src="assets/menu-bar.png" width="635" alt="Dummy-Poko menu in Japanese showing Backend B at 30 Hz with the lid open"></p>
+
 **Enable virtual display** adds a 1080p screen. **Server (prevent display sleep)** controls idle display sleep prevention independently. Choose **Refresh rate → 30 Hz** (default) or **60 Hz** with either setting. The display starts disabled on a new installation. Disabling it releases the display guard but remembers the server and refresh preferences.
 
 **Keep Mac awake with lid open (AC)** lets long jobs such as AI inference continue while the screen sleeps. Off by default, it prevents idle system sleep with the lid open, AC connected and at least 20% battery, even with the virtual display off. macOS still controls display sleep and locking. Closing the lid releases this assertion and the closed-lid Server policy takes over. The setting persists across launches. Any cooling benefit is unverified.
