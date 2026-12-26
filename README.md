@@ -13,7 +13,12 @@ Run a MacBook with the lid closed without an HDMI dummy plug. Dummy-Poko creates
 ## Before you start
 
 > [!WARNING]
+> **Dummy-Poko is experimental.** Keeping a display awake for extended periods may increase heat, power consumption and battery wear. Use a well-ventilated surface and stop if you notice unusual behavior.
+>
 > A macOS update may stop Dummy-Poko from working. This software controls display and power-related hardware through macOS. Use it at your own risk. Test it with physical access to your Mac before relying on remote access.
+
+> [!IMPORTANT]
+> Start with the 30-second check with the lid open. Before unattended use, verify that you can connect and reconnect after closing the lid while the Mac is within reach.
 
 ## Features
 
@@ -25,13 +30,18 @@ When AC returns within 30 seconds of a detected power loss in closed-lid Server 
 
 ## Requirements and testing
 
-Requires macOS 13 or later and Xcode Command Line Tools. Development machine: M1 Max MacBook Pro, macOS 26.6.2. Only the earlier version was tested with Windows and iPad over RustDesk and Tailscale. Other macOS versions are unverified.
+For **MacBook Air and MacBook Pro with Apple silicon**. **Intel-based MacBooks are unsupported.** Requires macOS 13 or later and Xcode Command Line Tools. The table shows initial check results.
+
+| Model | macOS | Backend A | Backend B |
+|---|---|---|---|
+| MacBook Pro M1 Max (`MacBookPro18,4`) | 26.6.2 (25G83) | Pass | Pass |
+| Other Apple silicon MacBooks | — | Untested | Untested |
 
 ## Installation
 
 Open the lid and extract the ZIP. Give a local agent the project folder and this prompt.
 
-> Inspect Makefile and service.sh. Check macOS, a graphical session, make and clang. Stop if an older version is running or installed. Run make test and make install as the current user, then make status. Leave the display disabled. Report errors and stop without changing security or power settings.
+> Stop on Intel Macs. Inspect Makefile and service.sh. Check macOS, a graphical session, make and clang. Stop if an older version is running or installed. Run make test and make install as the current user, then make status. Leave the display disabled. Report errors and stop without changing security or power settings.
 
 The app installs in ~/Applications. For manual installation run the commands below.
 
@@ -44,7 +54,15 @@ make report
 
 After installation run `make report` locally. On first launch the app briefly adds a display, checks 60 and 30 Hz and the power assertion, then exits the test in about 30 seconds or less. Keep the lid open and use the internal main display. Windows may move. PASS requires matching screen layouts. On SKIP or failure, keep the display disabled and use **Run 30-second check** to retry. A timeout cannot recover a frozen OS.
 
-**Optional physical test.** With the display disabled, choose **Test with lid closed** on AC with at least 20% battery. Close within 15 seconds of Ping. Open at Glass or after 30 seconds even if silent. If no Ping, leave open. A pass checks 17 seconds at 60 Hz, not remote access. Verify remote video separately.
+**Optional physical test.** With the display disabled, choose **Test with lid closed** on AC with at least 20% battery. Close within 15 seconds of Ping. Open at Glass or after 30 seconds even if silent. If no Ping, leave open. A pass checks 17 seconds at 60 Hz, not remote access.
+
+**Test remote access after closing the lid**
+
+Before unattended use, keep the Mac within reach. After the initial check passes, enable the virtual display, keep AC connected and physically close the lid. Start a new connection from another device and verify that you can control the Mac. Disconnect, wait a few minutes and reconnect with the lid still closed. Open the lid if the connection fails.
+
+## Share your results
+
+Please comment in [Hardware compatibility reports](https://github.com/kgmkm/Dummy-Poko/issues/1). Successes, failures and skipped checks all help. Review `make report` and add your connection and reconnection results with the lid closed. Omit serial numbers, IP addresses and credentials.
 
 **Optional sharing.** Agents should show the result and ask before sharing. Only the user should confirm `make share` by typing SHARE after reviewing the preview. It uses gh to post the model identifier, OS/app versions and results to the Hardware compatibility reports issue as your GitHub account. If no thread exists, you can confirm creation of a new issue. The report may become public. Without access, keep the report local.
 
@@ -54,7 +72,7 @@ The menu bar shows the active backend and refresh rate. A lightning bolt means i
 
 With the lid open, disable the virtual display and wait for the internal screen before switching backends. Auto prefers A. It only tries B if A fails preflight. B is experimental and limited to arm64 build 25G83. Checks are saved separately for each backend.
 
-Enable the display, select Server if needed and check remote access before closing the lid. The bolt indicates active sleep prevention. Lock manually before leaving. Existing users retain their previous refresh rate.
+Enable the display and select Server if needed. The bolt indicates active sleep prevention. Lock manually before leaving. Existing users retain their previous refresh rate.
 
 ## Uninstallation
 
