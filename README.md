@@ -44,11 +44,11 @@ When AC returns within 30 seconds of a detected power loss in closed-lid Server 
 
 For **MacBook Air and MacBook Pro with Apple silicon**. **Intel-based MacBooks are unsupported.** Requires macOS 13 or later and Xcode Command Line Tools. The table shows initial check results.
 
-The passes below were recorded on 0.3.0. Hardware validation of 0.4.0 is pending.
+On the M1 Max below, Backend B passed the open- and closed-lid checks in 0.4.0 (build 3). With the lid closed, we reconnected after a brief AC interruption and again after about 15½ hours disconnected on AC. Backend A has not been tested on this build.
 
 | Model | macOS | Backend A | Backend B |
 |---|---|---|---|
-| MacBook Pro M1 Max (`MacBookPro18,4`) | 26.6.2 (25G83) | Pass | Pass |
+| MacBook Pro M1 Max (`MacBookPro18,4`) | 26.6.2 (25G83) | Pass (0.3.0) | Pass (0.4.0) |
 | Other Apple silicon MacBooks | — | Untested | Untested |
 
 ## Installation

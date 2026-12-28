@@ -44,11 +44,11 @@
 
 适用于**搭载 Apple 芯片的 MacBook Air 和 MacBook Pro**。**不支持搭载 Intel 处理器的 MacBook。** 需要 macOS 13 或更高版本及 Xcode Command Line Tools。下表列出首次检查的实测结果。
 
-表中的通过记录来自 0.3.0。0.4.0 尚未完成实机验证。
+在下表的 M1 Max 机型上，0.4.0（Build 3）的后端 B 通过了开盖和合盖测试。在合盖状态下，断电数秒后恢复供电，以及接通电源并断开远程连接约 15 个半小时后，均能重新连接。此版本尚未测试后端 A。
 
 | 机型 | macOS | 后端 A | 后端 B |
 |---|---|---|---|
-| MacBook Pro M1 Max (`MacBookPro18,4`) | 26.6.2 (25G83) | 通过 | 通过 |
+| MacBook Pro M1 Max (`MacBookPro18,4`) | 26.6.2 (25G83) | 通过 (0.3.0) | 通过 (0.4.0) |
 | 其他搭载 Apple 芯片的 MacBook | — | 未测试 | 未测试 |
 
 ## 安装
