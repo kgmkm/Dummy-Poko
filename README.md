@@ -8,18 +8,18 @@
 
 ## About Dummy-Poko
 
-Run a MacBook with the lid closed without an HDMI dummy plug. Dummy-Poko creates a virtual screen that a remote desktop app can capture.
+Dummy-Poko lets you control a MacBook remotely with the lid closed, without an HDMI dummy plug. It creates a virtual display that remote desktop apps can capture. It’s designed for running a MacBook as a server and can also keep the Mac awake with the lid open.
 
 ## Before you start
 
 > [!WARNING]
-> **Dummy-Poko is experimental.** Keeping a display awake for extended periods may increase heat, power consumption and battery wear. Use a well-ventilated surface and stop if you notice unusual behavior.
+> **Dummy-Poko is experimental.** Use it in a well-ventilated area and stop if you notice anything unusual.
 >
-> Dummy-Poko uses macOS to create a virtual display and prevent idle sleep. It leaves fan and charging settings alone. macOS updates can break compatibility. Use at your own risk.
+> **On the first day after installation, avoid leaving the Mac unattended unless you can quickly reach it and open the lid.**
 >
-> Allow ventilation for heavy workloads such as AI inference. Cooling benefits of an open lid or laptop cooler and the power difference between 30 and 60 Hz are unmeasured. Lock Screen settings let you shorten the display timeout (for example, to one minute).
+> macOS updates may break compatibility. Use Dummy-Poko at your own risk.
 >
-> **Avoid unattended use beyond physical reach.** Preventing display sleep can keep automatic locking from triggering. Lock manually before leaving and test reconnection after locking. The virtual display remains on battery. Open the lid and disable it before carrying the Mac.
+> Ensure adequate ventilation for demanding workloads such as generative AI.
 
 > [!IMPORTANT]
 > Start with the 30-second check with the lid open. Before unattended use, verify that you can connect and reconnect after closing the lid while the Mac is within reach.
@@ -80,9 +80,9 @@ Before unattended use, keep the Mac within reach. After the initial check passes
 
 ## Share your results
 
-Please comment in [Hardware compatibility reports](https://github.com/kgmkm/Dummy-Poko/issues/1). Successes, failures and skipped checks all help. Review `make report` and add your connection and reconnection results with the lid closed. Omit serial numbers, IP addresses and credentials.
+If you have a GitHub account, please leave a comment in [Hardware compatibility reports](https://github.com/kgmkm/Dummy-Poko/issues/1). Successes, failures and skipped checks all help. Review the output of `make report` and add whether you could connect and reconnect with the lid closed. Omit serial numbers, IP addresses, credentials and other personal information.
 
-**Optional sharing.** Agents should show the result and ask before sharing. Only the user should confirm `make share` by typing SHARE after reviewing the preview. It uses gh to post the model identifier, OS/app versions and results to the Hardware compatibility reports issue as your GitHub account. If no thread exists, you can confirm creation of a new issue. The report may become public. Without access, keep the report local.
+**Optional sharing.** AI agents should show you the results and ask for permission before posting. You can post a comment in your browser or run `make share`. The command previews the report and uses `gh` to post your model identifier, macOS and app versions, and test results only after you type `SHARE`. If the reporting issue is missing, the command asks before creating one. Your GitHub username appears alongside the public report. If you lack permission to post, keep the report local.
 
 ## Usage
 
@@ -105,6 +105,11 @@ make uninstall
 - Forced sleep and FileVault prompts can interrupt access. Relaunch manually after a crash.
 - The app does not recreate a display with the lid closed. Repairs stop after three retries. Creation failures get one extra attempt after about two minutes with the lid open. Open the lid and choose Retry recovery if needed.
 - Black screens occurred during earlier remote tests. Try reconnecting or open the lid. Avoid unattended operation until you have checked recovery and thermal behavior on your Mac.
+- Keeping the display awake for extended periods may increase heat, power consumption and battery wear.
+- Dummy-Poko uses macOS to create a virtual display and prevent idle sleep. It leaves fan and charging settings unchanged.
+- We haven’t measured how much cooling an open lid or laptop cooler provides, or how power consumption differs between 30 and 60 Hz. You can shorten the display timeout in Lock Screen settings, for example to one minute.
+- With the lid closed, preventing display sleep may stop automatic locking from working. Lock the Mac manually before stepping away. While the Mac is within reach, verify that you can reconnect after locking it.
+- The virtual display remains enabled on battery power. Open the lid and disable the virtual display before carrying the Mac.
 
 ## License
 
